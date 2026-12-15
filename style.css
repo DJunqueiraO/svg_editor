@@ -1,0 +1,88 @@
+*{box-sizing:border-box}body{margin:0;background:#17191d;color:#e8eaf0;font:14px system-ui,sans-serif}header{height:56px;background:#22252b;border-bottom:1px solid #393d46;display:flex;align-items:center;gap:12px;padding:0 16px}header strong{font-size:17px;margin-right:auto}button,.filebtn{background:#343943;border:1px solid #505662;color:#f4f4f4;padding:8px 11px;border-radius:5px;cursor:pointer;font:inherit}button:hover,.filebtn:hover{background:#454b57}button:disabled{opacity:.4;cursor:default}.filebtn input{display:none}main{display:grid;grid-template-columns:260px 1fr;height:calc(100vh - 56px)}aside{background:#202329;border-right:1px solid #393d46;padding:14px;overflow:auto}h3{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:#aeb6c4;margin:4px 0 12px}.parts{display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto}.part{padding:7px 8px;border-radius:4px;background:#2a2e36;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.part:hover{background:#383e49}.part.selected{background:#194b6b;outline:1px solid #398bc2}.selected{padding:8px;background:#2a2e36;border-radius:4px;margin-bottom:10px;overflow-wrap:anywhere}.tools{display:flex;gap:6px;margin:8px 0}.tools button{flex:1}.active{background:#245d85;border-color:#398bc2}label{display:block;margin:10px 0 5px;color:#c5cbd5}input[type=range]{width:100%;accent-color:#42a5e8}hr{border:0;border-top:1px solid #3b404a;margin:16px 0}.hint,.muted{color:#929ba9;font-size:12px;line-height:1.55}.canvas{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:auto;background-color:#191c21;background-image:linear-gradient(45deg,#22262c 25%,transparent 25%),linear-gradient(-45deg,#22262c 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#22262c 75%),linear-gradient(-45deg,transparent 75%,#22262c 75%);background-size:24px 24px;background-position:0 0,0 12px,12px -12px,-12px 0}.canvas svg{max-width:96%;max-height:96%;overflow:visible;user-select:none;touch-action:none}.empty{color:#929ba9}svg [data-editor-key]{cursor:grab}svg [data-editor-key].editor-selected{filter:drop-shadow(0 0 2px #43b9ff)}@media(max-width:700px){main{grid-template-columns:210px 1fr}aside{padding:9px}}
+.tree-toolbar{display:flex;gap:5px;margin-bottom:7px}.tree-toolbar button{flex:1;padding:5px;font-size:11px}
+.parts{max-height:52vh;overflow:auto;display:block;padding-right:2px}
+.tree-node{display:block;margin:1px 0}.tree-row{display:flex;align-items:center;gap:4px;min-width:0;border-radius:4px;padding:4px 5px;background:#292d35}
+.tree-row:hover{background:#383e49}.tree-row.selected{background:#194b6b;outline:1px solid #398bc2}
+.tree-toggle{width:19px;min-width:19px;padding:0;border:0;background:transparent;color:#aeb6c4;font-size:12px}
+.tree-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left;background:transparent;border:0;padding:2px;color:#dce2eb}
+.tree-children{margin-left:13px;border-left:1px solid #424956;padding-left:4px}
+.canvas{outline:none;overscroll-behavior:contain;cursor:default}
+.canvas svg{transform-origin:0 0}
+.z-tools button{flex:1;min-width:0;padding:7px 5px;font-size:12px}
+.vb-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 8px}
+.vb-grid label{margin:0;font-size:11px;color:#aeb6c4;display:flex;flex-direction:column;gap:3px}
+.vb-grid input{width:100%;background:#22252b;border:1px solid #505662;color:#e8eaf0;padding:5px 6px;border-radius:4px;font:12px ui-monospace,SFMono-Regular,Consolas,monospace}
+
+/* Abas Visual / Code */
+header{gap:10px}
+.view-tabs{display:flex;align-items:center;gap:4px;margin-right:auto}
+.view-tabs .tab{min-width:76px;background:transparent;border-color:transparent;color:#aeb6c4}
+.view-tabs .tab.active{background:#194b6b;border-color:#398bc2;color:#fff}
+header strong{margin-right:8px}
+.view-panel{min-width:0;min-height:0}
+#visualView{display:grid;grid-template-columns:260px 1fr;height:100%}
+#visualView[hidden],#codeView[hidden]{display:none}
+#visualView aside{height:100%;min-height:0}
+#stage{min-width:0;min-height:0}
+.code-view{height:100%;display:flex;flex-direction:column;background:#111111}
+.code-toolbar{height:44px;min-height:44px;padding:0 12px;display:flex;align-items:center;gap:12px;background:#22252b;border-bottom:1px solid #393d46}
+.code-toolbar>span:first-child{font-weight:600;color:#dce2eb}
+.code-status{font-size:12px;color:#929ba9;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.code-editor-wrap{position:relative;flex:1;min-height:0;background:#111111}
+#codeHighlight,#codeEditor{position:absolute;inset:0;margin:0;border:0;outline:0;padding:18px 20px;font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto;background:transparent}
+#codeHighlight{pointer-events:none;overflow:hidden;user-select:none;color:#d9e2ef;z-index:0}
+#codeEditor{color:transparent;caret-color:#e8eaf0;z-index:1;resize:none}
+#codeEditor::placeholder{color:#929ba9}
+#codeEditor::selection{background:rgba(66,165,232,.35);color:transparent}
+
+/* Convenções de cor do realce SVG/XML */
+#codeHighlight .xml-punct{color:#8fa3bb}
+#codeHighlight .xml-tag{color:#569cd6}
+#codeHighlight .xml-attr{color:#9cdcfe}
+#codeHighlight .xml-string{color:#ce9178}
+#codeHighlight .xml-comment{color:#6a9955;font-style:italic}
+#codeHighlight .xml-cdata{color:#a0a8b4}
+#codeHighlight .xml-doctype{color:#d7ba7d}
+#codeHighlight .xml-decl{color:#c586c0}
+
+/* Convenções de cor do CSS embutido em <style> e em atributos style="" */
+#codeHighlight .css-comment{color:#6a9955;font-style:italic}
+#codeHighlight .css-at{color:#c586c0}
+#codeHighlight .css-pe{color:#d7ba7d}
+#codeHighlight .css-pseudo{color:#4ec9b0}
+#codeHighlight .css-class{color:#dcdcaa}
+#codeHighlight .css-id{color:#9cdcfe}
+#codeHighlight .css-attrs{color:#ce9178}
+#codeHighlight .css-element{color:#e5c07b}
+#codeHighlight .css-comb{color:#d4d4d4}
+#codeHighlight .css-prop{color:#9cdcfe}
+#codeHighlight .css-punct{color:#e8bf6a}
+#codeHighlight .css-number{color:#b5cea8}
+#codeHighlight .css-hex{color:#e5c07b}
+#codeHighlight .css-func{color:#dcdcaa}
+#codeHighlight .css-string{color:#ce9178}
+#codeHighlight .css-keyword{color:#f78c6c}
+#codeHighlight .css-important{color:#c586c0}
+#codeHighlight .css-entity{color:#ffd700}
+.code-error{min-height:0;color:#ff9b9b;background:#321f23;padding:0 12px;font-size:12px}
+.code-error:not(:empty){padding:9px 12px;border-top:1px solid #714047}
+kbd{display:inline-block;padding:1px 5px;border:1px solid #555d6a;border-radius:4px;background:#292e37;color:#dce2eb;font:11px ui-monospace,monospace;white-space:nowrap}
+.tools button kbd{margin-left:3px}
+.shortcut-list{display:grid;gap:6px;margin:8px 0 12px}
+.shortcut-list>div{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:#b8c0cc}
+.shortcut-list>div span{margin-left:auto;color:#929ba9}
+@media(max-width:700px){#visualView{grid-template-columns:210px 1fr}.code-toolbar{gap:6px}.code-status{display:none}}
+main{display:block;height:calc(100vh - 56px)}
+
+
+/* Visual e Code podem ficar ativos simultaneamente em duas colunas. */
+main.split-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;height:calc(100vh - 56px);overflow:hidden}
+main.single-view{display:block;height:calc(100vh - 56px)}
+main.split-view>#visualView,main.split-view>#codeView{width:100%;height:100%;min-width:0;min-height:0}
+main.split-view>#visualView{grid-template-columns:minmax(180px, min(34%, 230px)) minmax(0,1fr);border-right:1px solid #444b57}
+main.split-view>#codeView{display:flex;min-width:0}
+main.split-view #codeEditor,main.split-view #codeHighlight{min-width:0;font-size:12px;padding:12px}
+main.split-view .code-toolbar{gap:7px;padding:0 8px}
+main.split-view .code-status{font-size:10px}
+@media(max-width:850px){main.split-view{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}main.split-view>#visualView{grid-template-columns:minmax(135px,30%) minmax(0,1fr)}main.split-view aside{padding:8px}}
+@media(max-width:600px){main.split-view{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr}main.split-view>#visualView{grid-template-columns:150px minmax(0,1fr);border-right:0;border-bottom:1px solid #444b57}}

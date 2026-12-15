@@ -1,0 +1,3 @@
+- Quero que os caracteres do Code svg sejam coloridos na convenção svg para melhorar visualização e o fundo seja #111111, faça isso sem quebrar, 
+- <>/ marcadores deveriam ter aquela cor especifica tags outra cor, etc
+- Além disso, é preciso algo especial também, além das convenções de svg, deve ter também as convenções de css porque style pode ter aqueles pseudo css de svg

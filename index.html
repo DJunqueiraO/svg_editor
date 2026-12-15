@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editor SVG</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <strong>Editor SVG</strong>
+  <nav class="view-tabs" aria-label="Modo de edição">
+    <button id="visualTab" class="tab active" type="button" aria-pressed="true">Visual</button>
+    <button id="codeTab" class="tab" type="button" aria-pressed="false">Code</button>
+  </nav>
+  <label class="filebtn">Carregar SVG<input id="file" type="file" accept=".svg,image/svg+xml"></label>
+  <button id="export" disabled>Salvar SVG</button>
+</header>
+<main>
+  <section id="visualView" class="view-panel active-view">
+    <aside>
+      <h3>Camadas / estrutura SVG</h3>
+      <div class="tree-toolbar"><button id="expandAll">Expandir</button><button id="collapseAll">Recolher</button></div>
+      <div id="parts" class="parts"><p class="muted">Carregue um arquivo SVG.</p></div>
+      <hr><h3>Parte selecionada</h3><div id="selectedName" class="selected">Nenhuma</div>
+      <div class="tools"><button id="moveMode" class="active">Mover <kbd>M</kbd></button><button id="rotateMode">Girar <kbd>R</kbd></button></div>
+      <label>Rotação <output id="angleOut">0°</output></label><input id="angle" type="range" min="-180" max="180" value="0">
+      <div class="tools"><button id="left">−5°</button><button id="right">+5°</button><button id="reset">Resetar</button></div>
+      <h3>Dimensões do SVG (viewBox)</h3>
+      <div class="vb-grid">
+        <label>Min X<input id="vbX" type="number" step="0.5"></label>
+        <label>Min Y<input id="vbY" type="number" step="0.5"></label>
+        <label>Largura<input id="vbW" type="number" step="0.5" min="1"></label>
+        <label>Altura<input id="vbH" type="number" step="0.5" min="1"></label>
+      </div>
+      <p class="hint">A moldura azul na área visual mostra essas dimensões. Arraste as alças dos cantos e bordas para esticar; a alça central reposiciona a região.</p>
+      <h3>Ordem de sobreposição (Z)</h3>
+      <div class="tools z-tools"><button id="zUp" title="Avançar uma posição">↑ Subir</button><button id="zDown" title="Recuar uma posição">↓ Descer</button></div>
+      <div class="tools z-tools"><button id="zFront" title="Colocar na frente de todos">⇈ Trazer para frente</button><button id="zBack" title="Colocar atrás de todos">⇊ Enviar para trás</button></div>
+      <p class="hint">A ordem Z atua entre partes do mesmo grupo SVG. Selecione o grupo desejado na árvore.</p>
+      <h3>Atalhos</h3>
+      <div class="shortcut-list">
+        <div><kbd>← ↑ ↓ →</kbd><span>Mover 1 unidade</span></div>
+        <div><kbd>Shift</kbd> + <kbd>Setas</kbd><span>Mover 10 unidades</span></div>
+        <div><kbd>Alt</kbd> + <kbd>← →</kbd><span>Girar 1°</span></div>
+        <div><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>← →</kbd><span>Girar 5°</span></div>
+        <div><kbd>M</kbd> / <kbd>R</kbd><span>Modo mover / girar</span></div>
+        <div><kbd>[</kbd> / <kbd>]</kbd><span>Descer / subir no Z</span></div>
+        <div><kbd>Shift</kbd> + <kbd>[ ]</kbd><span>Enviar ao fundo / trazer à frente</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd><span>Desfazer / refazer</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd><span>Copiar / colar</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>A</kbd><span>Selecionar tudo</span></div>
+        <div><kbd>Esc</kbd><span>Limpar seleção</span></div>
+      </div>
+      <p class="hint">Clique em uma peça ou selecione-a na árvore. Arraste para mover ou girar conforme o modo ativo. Shift+clique adiciona/remove peças.</p>
+    </aside>
+    <section id="stage"><div id="canvas" class="canvas" tabindex="0"><div class="empty">Carregue um arquivo SVG para começar</div></div></section>
+  </section>
+  <section id="codeView" class="view-panel code-view" hidden>
+    <div class="code-toolbar">
+      <span>SVG source</span><span id="codeStatus" class="code-status">O código exportável será exibido aqui.</span>
+      <button id="applyCode" type="button">Aplicar código</button>
+    </div>
+    <div class="code-editor-wrap">
+      <pre id="codeHighlight" aria-hidden="true"></pre>
+      <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Código SVG" placeholder="Carregue um SVG ou cole o código aqui..."></textarea>
+    </div>
+    <div id="codeError" class="code-error" role="status"></div>
+  </section>
+</main>
+<script src="app.js"></script></body></html>
