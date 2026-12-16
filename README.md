@@ -31,7 +31,7 @@ Também é possível abrir `index.html` diretamente no navegador.
 3. Use **Mover** e arraste a parte para reposicioná-la.
 4. Use **Girar** e arraste ao redor do centro da parte, ou ajuste o controle de rotação.
 5. Na seção **Ordem de sobreposição (Z)**, use **Subir/Descer** para alterar uma posição ou **Trazer para frente/Enviar para trás** para ir ao extremo da camada. Para sobrepor a mão à coxa, selecione a linha do grupo `lefthand` na árvore (não um caminho interno) e use **Trazer para frente**.
-6. Clique em **Salvar SVG**. No diálogo nativo, escolha a pasta e o nome do arquivo (o botão só fica ativo depois de carregar um SVG). Se o navegador não oferecer o diálogo de salvamento, o arquivo é baixado como `personagem_editado.svg`.
+6. Clique em **Salvar SVG**. No diálogo nativo, escolha a pasta e o nome do arquivo (o botão só fica ativo depois de carregar um SVG). Os próximos diálogos de salvamento na mesma execução abrirão na última pasta usada. Se o navegador não oferecer o diálogo de salvamento, o arquivo é baixado como `personagem_editado.svg`.
 
 A moldura azul tracejada na área visual mostra o `viewBox` do documento (as dimensões delimitadoras do SVG, como `0 0 78 143`), com um rótulo sobreposto contendo os números. Arraste as alças dos cantos e bordas para esticar ou reduzir essas dimensões; a alça central translada a região. Os campos "Dimensões do SVG (viewBox)" na barra lateral permitem digitar Min X, Min Y, Largura e Altura com precisão. SVGs sem `viewBox` recebem um calculado a partir do conteúdo ao serem carregados. Essas edições entram no histórico (`Ctrl+Z`/`Ctrl+Y`) e são refletidas no painel Code e no arquivo salvo; a moldura e as alças nunca são exportadas.
 

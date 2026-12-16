@@ -13,6 +13,7 @@ class EditorApi:
 
     def __init__(self):
         self.window = None
+        self.last_saved_directory = None
 
     def ping(self):
         # Permite ao front-end confirmar que a ponte está viva.
@@ -26,11 +27,13 @@ class EditorApi:
         if not content or not content.strip():
             return {"saved": False, "error": "Não há um SVG para salvar."}
 
-        files = self.window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            save_filename=name,
-            file_types=("Imagem SVG (*.svg)",),
-        )
+        dialog_options = {
+            "save_filename": name,
+            "file_types": ("Imagem SVG (*.svg)",),
+        }
+        if self.last_saved_directory:
+            dialog_options["directory"] = str(self.last_saved_directory)
+        files = self.window.create_file_dialog(webview.FileDialog.SAVE, **dialog_options)
         if not files:
             return {"saved": False, "cancelled": True}
 
@@ -41,6 +44,7 @@ class EditorApi:
             path.write_text(content, encoding="utf-8")
         except OSError as exc:
             return {"saved": False, "error": str(exc)}
+        self.last_saved_directory = path.parent
         return {"saved": True, "path": str(path)}
 
 
