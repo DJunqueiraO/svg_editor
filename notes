@@ -1,3 +1,15 @@
-- Quero que os caracteres do Code svg sejam coloridos na convenção svg para melhorar visualização e o fundo seja #111111, faça isso sem quebrar, 
-- <>/ marcadores deveriam ter aquela cor especifica tags outra cor, etc
-- Além disso, é preciso algo especial também, além das convenções de svg, deve ter também as convenções de css porque style pode ter aqueles pseudo css de svg
+Veja que no editor atual eu tenho duas abas de edição Visual e Code.
+
+Feature Builder:
+
+- Adicione uma aba Builder, assim como visual, ela pode ser aberta sozinha ou com Code ao lado
+- Builder tem na barra lateral elementos svg, rect, circle, elipse, polygon .... todos
+- Essa barra de ferramentas com os elementos, acho que ficara bom se voce fizer bom botões com o icone das formas a colocar, por exemplo, o botao de adicionar um circulo, tem o desenho de um circulo, o de rect um rect, etc....
+- Quero também que adicione opções avançados relacionados como clipPath que permite limitar um elemento e outros etc... "    <defs>  
+      <clipPath id="central-door-clip">  
+        <rect x="4" y="49" width="26" height="18" />  
+      </clipPath>  
+    </defs>  
+  
+    <g clip-path="url(#central-door-clip)">" acredito que esse deve estar em um segundo painel para caber esses dois paineir, é preciso usar scrolls para baixo para acessar cada um ,e laterais para caber os botões internos
+- Assim como el visual, a alteração em Builder reflete em Code e vice versa
