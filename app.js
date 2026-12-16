@@ -232,6 +232,15 @@ function saveHistory(){if(!svg)return;const state=historySnapshot(); if(history[
 function restoreHistory(index){if(!svg||index<0||index>=history.length)return;historyIndex=index;const snap=JSON.parse(history[index]);svg.innerHTML=snap.h;if(snap.v)svg.setAttribute("viewBox",snap.v);else svg.removeAttribute("viewBox");selected=[];buildTree();refreshViewBoxOverlay();syncDimInputs(true);$("angle").value=0;$("angleOut").textContent="0°";if(codeEnabled&&!codeDirty)syncCodeFromVisual();}
 function undo(){restoreHistory(historyIndex-1)}function redo(){restoreHistory(historyIndex+1)}
 function topSelectedWrappers(){return selected.map(wrapperOf).filter((w,i,a)=>w&&!a.some(other=>other!==w&&other.contains(w)))}
+function deleteSelection(){
+ if(!svg||!selected.length)return false;
+ const items=topSelectedWrappers();
+ if(!items.length)return false;
+ items.forEach(wrapper=>wrapper.remove());
+ selected=[];
+ buildTree();updateTreeSelection();saveHistory();
+ return true;
+}
 
 function sortDocumentOrder(nodes){
  return [...nodes].sort((a,b)=>{if(a===b)return 0;return a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1});
@@ -537,6 +546,7 @@ document.addEventListener("keydown",e=>{
  else if(mod&&key==="y"){e.preventDefault();redo()}
  else if(mod&&key==="z"){e.preventDefault();e.shiftKey?redo():undo()}
  else if(mod&&key==="a"){e.preventDefault();selected=[...svg.querySelectorAll("[data-editor-key]")];updateTreeSelection();selected.forEach(x=>x.classList.add("editor-selected"))}
+ else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
  else if(e.key==="Escape"){selected=[];svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));updateTreeSelection()}
 });
 function serializeSvg(){
@@ -926,6 +936,7 @@ document.addEventListener("keydown",e=>{
  if(["input","textarea","select"].includes(tag)||target?.isContentEditable)return;
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
+ if(e.key==="Delete"||e.key==="Del"){if(deleteSelection())e.preventDefault();return;}
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="m"){setMode("move");e.preventDefault();return;}
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="r"){setMode("rotate");e.preventDefault();return;}
  if(!mod&&!e.altKey&&(key==="["||key==="]")&&selected.length){
