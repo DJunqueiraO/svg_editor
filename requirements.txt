@@ -1,1 +1,2 @@
 pywebview>=5.0
+vtracer>=0.6

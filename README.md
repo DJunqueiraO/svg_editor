@@ -23,10 +23,11 @@ Em outras distribuições, instale os pacotes equivalentes de GTK3/WebKit2GTK. D
 ## Alternativa
 
 Também é possível abrir `index.html` diretamente no navegador.
+Para vetorizar imagens, execute o aplicativo desktop: essa conversão usa VTracer pelas dependências Python.
 
 ## Uso
 
-1. Clique em **Carregar SVG**.
+1. Clique em **Carregar SVG** e escolha um arquivo SVG ou uma imagem PNG, JPEG, WebP, BMP ou TIFF. Imagens raster são vetorizadas automaticamente e abertas como um novo SVG editável.
 2. Escolha uma parte na lista ou clique diretamente nela.
 3. Use **Mover** e arraste a parte para reposicioná-la.
 4. Use **Girar** e arraste ao redor do centro da parte, ou ajuste o controle de rotação.

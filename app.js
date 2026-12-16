@@ -245,7 +245,46 @@ $("moveMode").onclick=()=>setMode("move");$("rotateMode").onclick=()=>setMode("r
 $("left").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle-5);$("right").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle+5);
 $("zUp").onclick=()=>changeZOrder("up");$("zDown").onclick=()=>changeZOrder("down");$("zFront").onclick=()=>changeZOrder("front");$("zBack").onclick=()=>changeZOrder("back");
 $("reset").onclick=()=>{if(!selected.length)return;topSelectedWrappers().forEach(w=>{w.dataset.tx="0";w.dataset.ty="0";w.dataset.angle="0";renderTransform(w.firstElementChild)});saveHistory();updateTreeSelection()};
-$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{loadSvg(r.result);if(codeEnabled){syncCodeFromVisual();}};r.readAsText(f)};
+$("file").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+   const extension=f.name.split(".").pop().toLowerCase();
+   if(extension==="svg"||f.type==="image/svg+xml"){
+     const source=await f.text();
+     loadSvg(source);
+     if(codeEnabled)syncCodeFromVisual();
+     return;
+   }
+   if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
+     alert("Selecione um SVG ou uma imagem PNG, JPEG, WebP, BMP ou TIFF.");
+     return;
+   }
+   if(!window.pywebview?.api||typeof window.pywebview.api.vectorize_image!=="function"){
+     alert("A conversão de imagens para SVG requer o aplicativo desktop. Abra-o com executar.sh.");
+     return;
+   }
+   $("codeStatus").textContent="Vetorizar imagem: processando...";
+   const dataUrl=await new Promise((resolve,reject)=>{
+     const reader=new FileReader();
+     reader.onload=()=>resolve(reader.result);
+     reader.onerror=()=>reject(reader.error||new Error("Falha ao ler o arquivo selecionado."));
+     reader.readAsDataURL(f);
+   });
+   const imageData=String(dataUrl).split(",")[1];
+   if(!imageData)throw new Error("Não foi possível ler os dados da imagem selecionada.");
+   const result=await window.pywebview.api.vectorize_image(imageData,f.name);
+   if(!result?.svg)throw new Error(result?.error||"O conversor não retornou um SVG.");
+   loadSvg(result.svg);
+   if(codeEnabled)syncCodeFromVisual();
+   $("codeStatus").textContent="Imagem convertida para SVG vetorial.";
+ }catch(error){
+   const message=error?.message||String(error);
+   $("codeStatus").textContent="Falha ao carregar ou vetorizar a imagem.";
+   alert(message);
+ }finally{
+   e.target.value="";
+ }
+};
 $("canvas").addEventListener("pointerdown",e=>{
  if(!svg)return;
  const el=e.target.closest("[data-editor-key]");if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);

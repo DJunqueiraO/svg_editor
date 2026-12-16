@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Abre o editor SVG em janela nativa com backend GTK."""
+import base64
+import binascii
 from pathlib import Path
 
 import webview
@@ -18,6 +20,47 @@ class EditorApi:
     def ping(self):
         # Permite ao front-end confirmar que a ponte está viva.
         return {"ready": True}
+
+    def vectorize_image(self, image_data="", filename="imagem.png"):
+        """Converte uma imagem raster em SVG vetorial com VTracer."""
+        if not image_data:
+            return {"error": "Nenhum dado de imagem foi recebido."}
+
+        extension = Path(filename).suffix.lower()
+        if extension not in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}:
+            return {"error": "Formato não suportado. Use PNG, JPEG, WebP, BMP ou TIFF."}
+
+        try:
+            image_bytes = base64.b64decode(image_data, validate=True)
+        except (binascii.Error, ValueError):
+            return {"error": "Não foi possível ler os dados da imagem selecionada."}
+        if not image_bytes:
+            return {"error": "O arquivo de imagem está vazio."}
+        if len(image_bytes) > 32 * 1024 * 1024:
+            return {"error": "A imagem excede o limite de 32 MB."}
+
+        try:
+            import vtracer
+        except ImportError:
+            return {"error": "O conversor não está instalado. Reinstale as dependências do aplicativo."}
+
+        try:
+            config = vtracer.Config(
+                hierarchical="stacked",
+                mode="spline",
+                filter_speckle=4,
+                color_precision=6,
+                layer_difference=16,
+                corner_threshold=60,
+                length_threshold=4.0,
+                max_iterations=10,
+                splice_threshold=45,
+                path_precision=3,
+            )
+            svg = vtracer.convert_bytes(image_bytes, config=config, format=extension.lstrip("."))
+            return {"svg": svg}
+        except (OSError, TypeError, ValueError, RuntimeError) as exc:
+            return {"error": f"Falha ao vetorizar a imagem: {exc}"}
 
     def save_svg(self, content="", suggested_name=DEFAULT_NAME):
         """Grava o SVG no caminho escolhido no diálogo nativo de salvamento."""
