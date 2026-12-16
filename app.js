@@ -263,10 +263,9 @@ $("canvas").addEventListener("pointerup",()=>{
  if(drag)saveHistory();drag=null;
 });
 $("canvas").addEventListener("pointercancel",()=>{if(drag)saveHistory();drag=null;});
-$("canvas").addEventListener("wheel",e=>{
+function handleCanvasWheel(e,canvas){
  if(!svg)return;
  e.preventDefault();
- const canvas=$("canvas");
  if(e.ctrlKey){
    const delta=e.deltaY||e.deltaX;
    const factor=Math.exp(-delta*0.002);
@@ -279,7 +278,9 @@ $("canvas").addEventListener("wheel",e=>{
  }else{
    canvas.scrollTop+=e.deltaY;
  }
-},{passive:false});
+}
+$("canvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("canvas")),{passive:false});
+$("bldCanvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("bldCanvas")),{passive:false});
 
 function pathCutterScreenPoint(path, length){
   const p=path.getPointAtLength(length), m=path.getScreenCTM();
