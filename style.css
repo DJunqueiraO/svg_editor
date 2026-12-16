@@ -86,28 +86,98 @@ main.split-view .code-toolbar{gap:7px;padding:0 8px}
 main.split-view .code-status{font-size:10px}
 @media(max-width:850px){main.split-view{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}main.split-view>#visualView{grid-template-columns:minmax(135px,30%) minmax(0,1fr)}main.split-view aside{padding:8px}}
 @media(max-width:600px){main.split-view{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr}main.split-view>#visualView{grid-template-columns:150px minmax(0,1fr);border-right:0;border-bottom:1px solid #444b57}}
-/* Builder */
+/* =================== Builder =================== */
 #builderView{height:100%}
 #builderView[hidden]{display:none}
 .builder-view{height:100%;display:flex;flex-direction:column}
-.builder-layout{display:grid;grid-template-columns:300px 1fr;flex:1;min-height:0}
-.builder-side{border-right:1px solid #444b57;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:0}
-.builder-panel{padding:12px;border-bottom:1px solid #393d46}
-.builder-panel:last-child{border-bottom:0}
-.builder-panel h3{margin:4px 0 10px;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:#9aa5b5}
-.shape-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.shape-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 4px;min-height:64px;background:#292e37;border:1px solid #505662;color:#dce2eb;border-radius:6px;cursor:pointer;font-size:11px}
+.builder-layout{display:grid;grid-template-columns:310px 1fr;flex:1;min-height:0}
+
+/* Sidebar: scroll vertical contínuo, nada transborda */
+.builder-side{
+  border-right:1px solid #444b57;
+  overflow-y:auto;overflow-x:hidden;
+  min-height:0;
+  display:flex;flex-direction:column;
+  gap:0;
+  scrollbar-width:thin;scrollbar-color:#3c4252 transparent;
+}
+
+/* Painéis colapsáveis (details/summary) */
+.builder-panel-collapsible{
+  border-bottom:1px solid #393d46;
+  padding:0;
+}
+.builder-panel-collapsible:last-child{border-bottom:0}
+.builder-panel-summary{
+  display:flex;align-items:center;
+  padding:10px 14px;
+  cursor:pointer;
+  user-select:none;
+  list-style:none;
+  background:#1e2229;
+}
+.builder-panel-summary::-webkit-details-marker{display:none}
+.builder-panel-summary::before{
+  content:'▾';margin-right:7px;color:#7a8898;font-size:11px;transition:transform .15s;
+}
+.builder-panel-collapsible:not([open]) .builder-panel-summary::before{
+  transform:rotate(-90deg);
+}
+.builder-panel-summary h3{
+  margin:0;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:#9aa5b5;
+}
+.builder-panel-collapsible > *:not(summary){
+  padding:0 12px 12px;
+}
+/* Scroll horizontal interno dos grids */
+.shape-scroll-wrap{overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#3c4252 transparent}
+.adv-scroll-wrap{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3c4252 transparent}
+
+/* Grid de formas */
+.shape-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;min-width:200px}
+.shape-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:4px;padding:8px 4px;min-height:64px;
+  background:#292e37;border:1px solid #505662;color:#dce2eb;
+  border-radius:6px;cursor:pointer;font-size:11px;white-space:nowrap;
+}
 .shape-btn:hover{background:#3b4655;border-color:#5a9bd5}
-.shape-btn svg{width:28px;height:28px;color:#9fe8ff}
+.shape-btn svg{width:28px;height:28px;color:#9fe8ff;flex-shrink:0}
 .shape-btn span{line-height:1.2}
-.adv-actions{display:flex;flex-direction:column;gap:6px}
-.adv-btn{width:100%;text-align:left;padding:8px 10px;background:#292e37;border:1px solid #505662;color:#dce2eb;border-radius:6px;cursor:pointer;font-size:12px}
-.adv-btn:hover{background:#3b4655}
+
+/* Seções do painel Avançado */
+.adv-section-title{
+  font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:#7a8898;
+  margin:14px 0 6px;border-bottom:1px solid #333a46;padding-bottom:4px;
+}
+.adv-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;min-width:200px}
+.adv-btn{
+  display:flex;align-items:center;
+  padding:7px 9px;
+  background:#292e37;border:1px solid #505662;color:#dce2eb;
+  border-radius:6px;cursor:pointer;font-size:11.5px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.adv-btn:hover{background:#3b4655;border-color:#5a9bd5}
+.adv-btn code{font-size:10.5px;color:#9fe8ff;background:transparent;border:0;padding:0}
+.pathcutter-toggle{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:13px;padding:4px 0}
+.pathcutter-toggle input{accent-color:#42a5e8;width:16px;height:16px;cursor:pointer}
+.pathcutter-shapes{display:flex;gap:6px;margin:8px 0}
+.pathcutter-shape-btn{width:34px;height:30px;display:grid;place-items:center;background:#292e37;border:1px solid #505662;border-radius:5px;color:#dce2eb;cursor:pointer}
+.pathcutter-shape-btn:hover{background:#3b4655;border-color:#5a9bd5}
+.pathcutter-shape-btn.active{background:#26435b;border-color:#42a5e8;color:#9fe8ff}
+
+/* Área principal do builder */
 .builder-main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#141618}
 .builder-toolbar{height:40px;min-height:40px;padding:0 12px;display:flex;align-items:center;border-bottom:1px solid #393d46;background:#1a1c20}
 .builder-preview{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#1a1c20,#121314)}
 .builder-canvas{min-height:280px}
-@media(max-width:900px){.builder-layout{grid-template-columns:260px 1fr}.shape-grid{grid-template-columns:repeat(2,1fr)}}
+
+@media(max-width:900px){
+  .builder-layout{grid-template-columns:260px 1fr}
+  .shape-grid{grid-template-columns:repeat(2,1fr)}
+  .adv-grid{grid-template-columns:1fr}
+}
 /* Builder + Code split: 50/50 Builder (esq) | Code (dir) */
 main.split-view.split-builder-code{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 main.split-view.split-builder-code #builderView{display:flex !important;flex-direction:column;min-width:0;min-height:0;border-right:1px solid #444b57}
@@ -115,3 +185,5 @@ main.split-view.split-builder-code .builder-layout{display:grid;grid-template-co
 main.split-view.split-builder-code #codeView{display:flex !important;min-width:0;min-height:0}
 
 
+.pathcutter-cursor{position:absolute;pointer-events:none;border:2px solid rgba(255,80,80,0.9);border-radius:50%;background:rgba(255,80,80,0.1);transform:translate(-50%,-50%);z-index:10}
+.pathcutter-cursor.square{border-radius:0}

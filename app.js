@@ -247,7 +247,8 @@ $("zUp").onclick=()=>changeZOrder("up");$("zDown").onclick=()=>changeZOrder("dow
 $("reset").onclick=()=>{if(!selected.length)return;topSelectedWrappers().forEach(w=>{w.dataset.tx="0";w.dataset.ty="0";w.dataset.angle="0";renderTransform(w.firstElementChild)});saveHistory();updateTreeSelection()};
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{loadSvg(r.result);if(codeEnabled){syncCodeFromVisual();}};r.readAsText(f)};
 $("canvas").addEventListener("pointerdown",e=>{
- if(!svg)return;const el=e.target.closest("[data-editor-key]");if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
+ if(!svg)return;
+ const el=e.target.closest("[data-editor-key]");if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
  const targets=topSelectedWrappers().map(w=>w.firstElementChild).filter(Boolean);if(!targets.includes(el)&&targets.length===1)targets[0]&&select(targets[0]);
  const p=parentPoint(el,e.clientX,e.clientY),w=wrapperOf(el),c=centerInParent(el);
  drag={els:targets.length?targets:[el],start:p,items:targets.map(item=>{const ww=wrapperOf(item),cc=centerInParent(item);return{el:item,tx:+ww.dataset.tx,ty:+ww.dataset.ty,angle:+ww.dataset.angle,center:{x:cc.x+(+ww.dataset.tx),y:cc.y+(+ww.dataset.ty)}}}),angle:+w.dataset.angle,startAngle:Math.atan2(p.y-(c.y+(+w.dataset.ty)),p.x-(c.x+(+w.dataset.tx)))*180/Math.PI};
@@ -258,13 +259,14 @@ $("canvas").addEventListener("pointermove",e=>{
  if(mode==="move"){drag.items.forEach(it=>{const w=wrapperOf(it.el);w.dataset.tx=String(it.tx+p.x-drag.start.x);w.dataset.ty=String(it.ty+p.y-drag.start.y);renderTransform(it.el)})}
  else if(drag.items.length===1){const it=drag.items[0],c=it.center,now=Math.atan2(p.y-c.y,p.x-c.x)*180/Math.PI;const w=wrapperOf(it.el);w.dataset.angle=String(it.angle+now-drag.startAngle);renderTransform(it.el)}
 });
-$("canvas").addEventListener("pointerup",()=>{if(drag)saveHistory();drag=null});$("canvas").addEventListener("pointercancel",()=>{if(drag)saveHistory();drag=null});
+$("canvas").addEventListener("pointerup",()=>{
+ if(drag)saveHistory();drag=null;
+});
+$("canvas").addEventListener("pointercancel",()=>{if(drag)saveHistory();drag=null;});
 $("canvas").addEventListener("wheel",e=>{
  if(!svg)return;
  e.preventDefault();
  const canvas=$("canvas");
- // Ctrl + roda: zoom; Shift + roda: deslocamento horizontal da arte;
- // roda sem modificadores: rolagem vertical tradicional da viewport.
  if(e.ctrlKey){
    const delta=e.deltaY||e.deltaX;
    const factor=Math.exp(-delta*0.002);
@@ -278,15 +280,149 @@ $("canvas").addEventListener("wheel",e=>{
    canvas.scrollTop+=e.deltaY;
  }
 },{passive:false});
+
+function pathCutterScreenPoint(path, length){
+  const p=path.getPointAtLength(length), m=path.getScreenCTM();
+  const q=svg.createSVGPoint(); q.x=p.x; q.y=p.y;
+  const s=q.matrixTransform(m);
+  return {x:s.x,y:s.y,local:p};
+}
+function pointSegmentDistance(px,py,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;
+  const t=den?Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/den)):0;
+  return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+}
+function pointInStroke(sx, sy, stroke, radius){
+  for(let j=1;j<stroke.length;j++){
+    if(pathCutterShape==="circle"&&pointSegmentDistance(sx,sy,stroke[j-1],stroke[j])<=radius) return true;
+    if(pathCutterShape==="square"&&segmentIntersectsBrushSquare(stroke[j-1],stroke[j],sx,sy,radius)) return true;
+  }
+  return false;
+}
+function segmentIntersectsBrushSquare(a,b,x,y,radius){
+  const dx=b.x-a.x,dy=b.y-a.y;
+  let tMin=0,tMax=1;
+  for(const [p,q] of [[-dx,a.x-(x-radius)],[dx,(x+radius)-a.x],[-dy,a.y-(y-radius)],[dy,(y+radius)-a.y]]){
+    if(p===0){if(q<0)return false;continue;}
+    const t=q/p;
+    if(p<0)tMin=Math.max(tMin,t);else tMax=Math.min(tMax,t);
+    if(tMin>tMax)return false;
+  }
+  return true;
+}
+
+function cutPathElement(path, stroke, radius){
+  const d=path.getAttribute("d")||"";
+  if(!d.trim()) return {changed:false, skipped:true};
+  let total;
+  try{total=path.getTotalLength()}catch(_){return {changed:false,skipped:true}}
+  if(!isFinite(total)||total<0.5)return {changed:false,skipped:true};
+
+  const matrix=path.getScreenCTM(); if(!matrix)return {changed:false,skipped:true};
+  const scale=Math.max(0.01,Math.hypot(matrix.a,matrix.b));
+
+  const step=Math.max(0.1,Math.min(1.5,0.8/scale));
+  const count=Math.max(4,Math.ceil(total/step));
+  const runs=[];
+  let run=[];
+  for(let i=0;i<=count;i++){
+    const length=total*i/count;
+    const screen=pathCutterScreenPoint(path,length);
+    if(pointInStroke(screen.x,screen.y,stroke,radius)){
+      if(run.length){runs.push(run);run=[];}
+    }else{
+      run.push(screen.local);
+    }
+  }
+  if(run.length)runs.push(run);
+  if(runs.length===1 && runs[0].length===count+1)return {changed:false,skipped:false};
+  if(!runs.length){
+    path.remove();
+    return {changed:true,skipped:false};
+  }
+
+  const fmt=n=>String(Math.round(n*1000)/1000);
+  const parts=runs.map(points=>{
+    const first=points[0];
+    return `M ${fmt(first.x)} ${fmt(first.y)}${points.slice(1).map(p=>` L ${fmt(p.x)} ${fmt(p.y)}`).join("")}`;
+  });
+  const nextD=parts.join(" ");
+  path.setAttribute("d",nextD);
+  return {changed:true,skipped:false};
+}
+function finishPathCutter(){
+  if(!pathCutterStroke)return;
+  const stroke=pathCutterStroke.points;
+  pathCutterStroke=null;
+  if(stroke.length<2)return;
+  const radius=Number($("pathCutterRadius")?.value||8);
+  const candidates=[...svg.querySelectorAll("path")].filter(p=>
+    !p.closest("defs,clipPath,mask,marker,pattern,symbol") &&
+    !p.hasAttribute("data-editor-overlay") &&
+    !p.closest("[data-editor-overlay]")
+  );
+  let changed=0;
+  for(const path of candidates){
+    if(!path.isConnected)continue;
+    const result=cutPathElement(path,stroke,radius);
+    if(result.changed)changed++;
+  }
+  if(changed){
+    selected=selected.filter(el=>el.isConnected);
+    saveHistory(); buildTree();
+    if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+  }
+  const st=$("bldStatus");
+  if(st)st.textContent=changed
+    ? `Path Cutter: pontos removidos de ${changed} path(s).`
+    : "Path Cutter: nenhum ponto foi removido nesta área.";
+}
+$("bldCanvas").addEventListener("pointerdown",e=>{
+ if(!svg||!builderEnabled||!pathCutterOn)return;
+ e.preventDefault();e.stopPropagation();
+ pathCutterStroke={points:[{x:e.clientX,y:e.clientY}]};
+ try{$("bldCanvas").setPointerCapture(e.pointerId)}catch(_){}
+});
+$("bldCanvas").addEventListener("pointermove",e=>{
+ if(pathCutterStroke){
+   const pts=pathCutterStroke.points, last=pts[pts.length-1];
+   if(Math.hypot(e.clientX-last.x,e.clientY-last.y)>=1.5)pts.push({x:e.clientX,y:e.clientY});
+ }
+ if(pathCutterOn && _pcCursor){
+   const preview = document.querySelector('.builder-preview');
+   if(preview){
+     const rect = preview.getBoundingClientRect();
+     const x = e.clientX - rect.left, y = e.clientY - rect.top;
+     const r = Number($('pathCutterRadius')?.value||8);
+     _pcCursor.style.left = x + 'px';
+     _pcCursor.style.top = y + 'px';
+     _pcCursor.style.width = (r*2) + 'px';
+     _pcCursor.style.height = (r*2) + 'px';
+     _pcCursor.hidden = false;
+   }
+ }
+});
+$("bldCanvas").addEventListener("pointerup",e=>{
+ if(!pathCutterStroke)return;
+ const pts=pathCutterStroke.points;
+ if(pts.length===1)pts.push({x:e.clientX,y:e.clientY});
+ finishPathCutter();
+});
+$("bldCanvas").addEventListener("pointercancel",()=>{pathCutterStroke=null;});
 $("expandAll").onclick=()=>document.querySelectorAll(".tree-children").forEach(x=>{x.hidden=false;x.previousElementSibling.querySelector(".tree-toggle").textContent="▾"});
 $("collapseAll").onclick=()=>document.querySelectorAll(".tree-children").forEach(x=>{x.hidden=true;x.previousElementSibling.querySelector(".tree-toggle").textContent="▸"});
 document.addEventListener("keydown",e=>{
- if(!svg)return;const tag=document.activeElement?.tagName?.toLowerCase();if(["input","textarea"].includes(tag))return;
- const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(!svg)return;
+ const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase(),target=e.target;
+ if(target===$("codeEditor"))return;
+ const tag=target?.tagName?.toLowerCase();
+ const builderControl=builderEnabled&&!!target?.closest?.("#builderView");
+ if((["input","textarea"].includes(tag)||target?.isContentEditable)&&
+    !(builderControl&&mod&&["a","c","v","y","z"].includes(key)))return;
  if(mod&&key==="c"){e.preventDefault();copySelection()}
  else if(mod&&key==="v"){e.preventDefault();pasteSelection()}
  else if(mod&&key==="y"){e.preventDefault();redo()}
- else if(mod&&key==="z"){e.preventDefault();undo()}
+ else if(mod&&key==="z"){e.preventDefault();e.shiftKey?redo():undo()}
  else if(mod&&key==="a"){e.preventDefault();selected=[...svg.querySelectorAll("[data-editor-key]")];updateTreeSelection();selected.forEach(x=>x.classList.add("editor-selected"))}
  else if(e.key==="Escape"){selected=[];svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));updateTreeSelection()}
 });
@@ -523,6 +659,7 @@ $("codeEditor").addEventListener("scroll",()=>{
 
 
 let visualEnabled=true,codeEnabled=false,builderEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
+let pathCutterOn=false, pathCutterStroke=null, pathCutterShape="circle";
 let codeUndoStack=[],codeRedoStack=[],lastCodeSnapshot="",restoringCodeHistory=false;
 function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];lastCodeSnapshot=value;}
 function recordCodeEdit(){
@@ -698,12 +835,6 @@ function getVBCenter(){
   const vb = viewBoxOf()||{x:0,y:0,w:300,h:300};
   return {cx: vb.x + vb.w/2, cy: vb.y + vb.h/2, vb};
 }
-function ensureDefsEl(){
-  if(!svg) return null;
-  let defs = svg.querySelector(':scope > defs');
-  if(!defs){ defs = document.createElementNS(NS,'defs'); svg.insertBefore(defs, svg.firstChild); }
-  return defs;
-}
 function bldInsertShape(kind){
   if(!svg){ alert('Carregue um SVG primeiro.'); return; }
   const {cx,cy,vb} = getVBCenter();
@@ -745,98 +876,49 @@ function bldInsertShape(kind){
   const st=$("bldStatus"); if(st) st.textContent = `Inserido: ${kind}`;
   buildTree();
 }
-function nextId(prefix){
-  let i=1;
-  while(svg && svg.querySelector('#'+CSS.escape(prefix+i))) i++;
-  return prefix+i;
-}
-function bldAddDefs(){
-  if(!svg){ alert('Carregue um SVG primeiro.'); return; }
-  ensureDefsEl();
-  saveHistory(); syncBuilderFromSvg();
-  const st=$("bldStatus"); if(st) st.textContent='&lt;defs&gt; garantido.';
-}
-function bldAddClipPath(){
-  if(!svg){ alert('Carregue um SVG primeiro.'); return; }
-  const defs = ensureDefsEl();
-  const id = nextId('clip');
-  const cp = document.createElementNS(NS,'clipPath');
-  cp.setAttribute('id', id);
-  const rect = document.createElementNS(NS,'rect');
-  const {cx,cy} = getVBCenter();
-  rect.setAttribute('x', cx-30); rect.setAttribute('y', cy-30);
-  rect.setAttribute('width', 60); rect.setAttribute('height', 60);
-  cp.appendChild(rect);
-  defs.appendChild(cp);
-  saveHistory(); syncBuilderFromSvg();
-  const st=$("bldStatus"); if(st) st.textContent=`clipPath #${id} adicionado (com rect).`;
-}
-function bldAddMask(){
-  if(!svg){ alert('Carregue um SVG primeiro.'); return; }
-  const defs = ensureDefsEl();
-  const id = nextId('mask');
-  const mask = document.createElementNS(NS,'mask');
-  mask.setAttribute('id', id);
-  mask.setAttribute('x','0'); mask.setAttribute('y','0'); mask.setAttribute('width','100%'); mask.setAttribute('height','100%');
-  const rect = document.createElementNS(NS,'rect');
-  rect.setAttribute('x','0'); rect.setAttribute('y','0'); rect.setAttribute('width','100%'); rect.setAttribute('height','100%');
-  rect.setAttribute('fill','white');
-  mask.appendChild(rect);
-  defs.appendChild(mask);
-  saveHistory(); syncBuilderFromSvg();
-  const st=$("bldStatus"); if(st) st.textContent=`mask #${id} adicionado.`;
-}
-function bldAddLinearGradient(){
-  if(!svg){ alert('Carregue um SVG primeiro.'); return; }
-  const defs = ensureDefsEl();
-  const id = nextId('grad');
-  const g = document.createElementNS(NS,'linearGradient');
-  g.setAttribute('id', id); g.setAttribute('x1','0%'); g.setAttribute('y1','0%'); g.setAttribute('x2','100%'); g.setAttribute('y2','0%');
-  const s1 = document.createElementNS(NS,'stop'); s1.setAttribute('offset','0%'); s1.setAttribute('stop-color','#6aa0ff');
-  const s2 = document.createElementNS(NS,'stop'); s2.setAttribute('offset','100%'); s2.setAttribute('stop-color','#ffffff');
-  g.appendChild(s1); g.appendChild(s2);
-  defs.appendChild(g);
-  saveHistory(); syncBuilderFromSvg();
-  const st=$("bldStatus"); if(st) st.textContent=`linearGradient #${id} adicionado.`;
-}
-function bldAddRadialGradient(){
-  if(!svg){ alert('Carregue um SVG primeiro.'); return; }
-  const defs = ensureDefsEl();
-  const id = nextId('rgrad');
-  const g = document.createElementNS(NS,'radialGradient');
-  g.setAttribute('id', id);
-  const s1 = document.createElementNS(NS,'stop'); s1.setAttribute('offset','0%'); s1.setAttribute('stop-color','#ffffff');
-  const s2 = document.createElementNS(NS,'stop'); s2.setAttribute('offset','100%'); s2.setAttribute('stop-color','#6aa0ff');
-  g.appendChild(s1); g.appendChild(s2);
-  defs.appendChild(g);
-  saveHistory(); syncBuilderFromSvg();
-  const st=$("bldStatus"); if(st) st.textContent=`radialGradient #${id} adicionado.`;
-}
-function bldInsertClipRect(){
-  if(!svg){ alert('Carregue um SVG primeiro.'); return; }
-  const defs = svg.querySelector('defs');
-  if(!defs){ alert('Não há <defs>. Clique em "Adicionar <defs>" ou "clipPath" primeiro.'); return; }
-  let cp = defs.querySelector('clipPath');
-  if(!cp){
-    cp = document.createElementNS(NS,'clipPath'); cp.setAttribute('id','clip1');
-    defs.appendChild(cp);
-  }
-  const rect = document.createElementNS(NS,'rect');
-  const {cx,cy} = getVBCenter();
-  rect.setAttribute('x', cx-20); rect.setAttribute('y', cy-20);
-  rect.setAttribute('width', 40); rect.setAttribute('height', 40);
-  cp.appendChild(rect);
-  saveHistory(); syncBuilderFromSvg();
-  const st=$("bldStatus"); if(st) st.textContent='rect inserido em um clipPath.';
-}
 // Builder wiring
 document.querySelectorAll('[data-shape]').forEach(btn=>{
   btn.addEventListener('click',()=> bldInsertShape(btn.getAttribute('data-shape')));
 });
-const $bld = id=>document.getElementById(id);
-if($bld('bldAddDefs')) $bld('bldAddDefs').onclick = bldAddDefs;
-if($bld('bldAddClipPath')) $bld('bldAddClipPath').onclick = bldAddClipPath;
-if($bld('bldAddMask')) $bld('bldAddMask').onclick = bldAddMask;
-if($bld('bldAddLinearGradient')) $bld('bldAddLinearGradient').onclick = bldAddLinearGradient;
-if($bld('bldAddRadialGradient')) $bld('bldAddRadialGradient').onclick = bldAddRadialGradient;
-if($bld('bldInsertClipRect')) $bld('bldInsertClipRect').onclick = bldInsertClipRect;
+const _pathCutterToggle = document.getElementById('pathCutterToggle');
+const _pcCursor = document.getElementById('pathCutterCursor');
+function setPathCutterShape(shape){
+  pathCutterShape=shape;
+  _pcCursor?.classList.toggle("square",shape==="square");
+  document.querySelectorAll("[data-cutter-shape]").forEach(button=>{
+    const active=button.dataset.cutterShape===shape;
+    button.classList.toggle("active",active);
+    button.setAttribute("aria-pressed",String(active));
+  });
+}
+document.querySelectorAll("[data-cutter-shape]").forEach(button=>{
+  button.addEventListener("click",()=>setPathCutterShape(button.dataset.cutterShape));
+});
+function updatePCCursor(e){
+  if(!_pcCursor) return;
+  if(!pathCutterOn || !builderEnabled){ _pcCursor.hidden = true; return; }
+  const preview = document.querySelector('.builder-preview');
+  if(!preview) return;
+  const rect = preview.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const r = Number($('pathCutterRadius')?.value||8);
+  _pcCursor.style.left = x + 'px';
+  _pcCursor.style.top = y + 'px';
+  _pcCursor.style.width = (r*2) + 'px';
+  _pcCursor.style.height = (r*2) + 'px';
+  _pcCursor.hidden = false;
+}
+if(_pathCutterToggle){ _pathCutterToggle.addEventListener('change', e=>{
+  pathCutterOn=e.target.checked;
+  $("bldCanvas").style.cursor=pathCutterOn?"crosshair":"default";
+  if(!pathCutterOn && _pcCursor) _pcCursor.hidden = true;
+  const st=$("bldStatus"); if(st) st.textContent=pathCutterOn
+    ?"Path Cutter ativo: arraste sobre os paths para remover os pontos sob o raio."
+    :"Builder pronto.";
+}); }
+const _pathCutterRadius=$("pathCutterRadius");
+if(_pathCutterRadius)_pathCutterRadius.addEventListener("input",()=>{
+  const out=$("pathCutterRadiusOut");if(out)out.textContent=_pathCutterRadius.value;
+});
+$("bldCanvas").addEventListener('mousemove', updatePCCursor);
+$("bldCanvas").addEventListener('mouseleave', ()=>{ if(_pcCursor) _pcCursor.hidden = true; });

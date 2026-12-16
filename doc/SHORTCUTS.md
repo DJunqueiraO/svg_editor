@@ -16,6 +16,7 @@
 | `R` | Modo girar |
 | Setas | Mover seleção (com modificadores conforme código: ex. `Shift` para passo maior, `Alt` para rotação em alguns casos) |
 | `Ctrl/Cmd+Z` | Desfazer |
+| `Ctrl/Cmd+Shift+Z` | Refazer |
 | `Ctrl/Cmd+Y` | Refazer |
 | `Ctrl/Cmd+C` | Copiar seleção |
 | `Ctrl/Cmd+V` | Colar |
@@ -28,7 +29,7 @@
 
 | Atalho | Ação |
 |--------|------|
-| `Ctrl+Z` / `Ctrl+Y` | Desfazer/Refazer do histórico do editor de código |
+| `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Desfazer/Refazer do histórico do editor de código |
 | `Ctrl+S` | Exportar |
 | `Ctrl+A` | Selecionar tudo |
 | `Tab` | Inserir espaços |
