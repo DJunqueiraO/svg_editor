@@ -897,8 +897,50 @@ $("codeEditor").addEventListener("input",()=>{
    },120);
  }
 });
+function formatSvgSource(source){
+ const doc=new DOMParser().parseFromString(source,"image/svg+xml");
+ const root=doc.documentElement;
+ if(doc.querySelector("parsererror")||root?.localName!=="svg"){
+   throw new Error("SVG inválido: o documento precisa ter um elemento raiz <svg>.");
+ }
+ const serializer=new XMLSerializer();
+ function formatNode(node,depth){
+   const indent="  ".repeat(depth);
+   if(node.nodeType!==Node.ELEMENT_NODE)return indent+serializer.serializeToString(node);
+   const elementChildren=[...node.childNodes].filter(child=>child.nodeType===Node.ELEMENT_NODE);
+   const hasText=[...node.childNodes].some(child=>
+     child.nodeType===Node.TEXT_NODE&&/\S/.test(child.nodeValue||"")
+   );
+   if(!elementChildren.length||hasText)return indent+serializer.serializeToString(node);
+   const opening=serializer.serializeToString(node.cloneNode(false)).replace(/\s*\/>$/u,">");
+   const children=[...node.childNodes]
+     .filter(child=>!(child.nodeType===Node.TEXT_NODE&&!(child.nodeValue||"").trim()))
+     .map(child=>formatNode(child,depth+1));
+   return `${indent}${opening}\n${children.join("\n")}\n${indent}</${node.nodeName}>`;
+ }
+ const declaration=source.match(/^\s*(<\?xml[\s\S]*?\?>)/i)?.[1];
+ const parts=[];
+ if(declaration)parts.push(declaration);
+ if(doc.doctype)parts.push(serializer.serializeToString(doc.doctype));
+ parts.push(formatNode(root,0));
+ return parts.join("\n");
+}
 $("codeEditor").addEventListener("keydown",e=>{
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(mod&&e.shiftKey&&key==="f"){
+   e.preventDefault();
+   try{
+     const editor=e.target;
+     editor.value=formatSvgSource(editor.value);
+     editor.dispatchEvent(new Event("input",{bubbles:true}));
+     $("codeStatus").textContent="Código SVG formatado.";
+     $("codeError").textContent="";
+   }catch(error){
+     $("codeError").textContent=error?.message||String(error);
+     $("codeStatus").textContent="Não foi possível formatar o SVG.";
+   }
+   return;
+ }
  if(mod&&key==="x"){
    const ed=e.target;
    if(ed.selectionStart===ed.selectionEnd){
