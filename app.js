@@ -616,6 +616,12 @@ function applyCode(){
 $("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
 const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
 updateViewLayout();renderCodeHighlight();
+// If empty, start with a basic editable SVG
+if(!svg && !$("codeEditor").value.trim()){
+  const tpl = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">\n</svg>`;
+  loadSvg(tpl);
+  if(codeEnabled) syncCodeFromVisual();
+}
 $("codeEditor").addEventListener("input",()=>{
  recordCodeEdit();
  codeDirty=true;$("codeStatus").textContent="Alterações no código";
