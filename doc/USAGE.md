@@ -1,8 +1,9 @@
 # Como usar
 
-## Abrir um SVG
+## Carregar e importar
 
-- Clique em **Carregar SVG** e selecione um arquivo `.svg` (ou imagem SVG).
+- **Carregar** substitui o documento atual pelo SVG ou imagem selecionada.
+- **Importar** permite selecionar vários arquivos e adiciona o conteúdo de cada um dentro de um grupo `<g id="nome_do_arquivo">`, sem substituir o elemento raiz nem o `viewBox` atual. Imagens rasterizadas também são vetorizadas e agrupadas dessa forma.
 - Se o Code estiver vazio ao iniciar, um template SVG básico é criado automaticamente.
 
 ## Modos (abas)

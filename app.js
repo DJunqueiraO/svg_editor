@@ -120,7 +120,19 @@ function loadSvg(source){
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
  $("canvas").replaceChildren(svg);
  selected=[];keyCounter=0;zoom=1;panX=0;applyZoom();
- const elements=[...svg.querySelectorAll(drawable)].filter(el=>{
+ prepareDrawableElements(svg);
+ viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
+ buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyIndex=-1;saveHistory();
+ if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+ if(builderEnabled){
+   const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
+ } else {
+   $("canvas").replaceChildren(svg);
+ }
+}
+function prepareDrawableElements(root){
+ const elements=[...(root.matches?.(drawable)?[root]:[]),...root.querySelectorAll(drawable)].filter(el=>{
+   if(el.closest("[data-editor-wrapper]"))return false;
    if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return false;
    if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return false;
    return true;
@@ -130,14 +142,33 @@ function loadSvg(source){
    wrapper.setAttribute("data-editor-wrapper",key);el.parentNode.insertBefore(wrapper,el);wrapper.appendChild(el);
    el.setAttribute("data-editor-key",key);wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.label=labelFor(el,i);
  });
- viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
- buildTree();$("export").disabled=false;history=[];historyIndex=-1;saveHistory();
- if(codeEnabled&&!codeDirty)syncCodeFromVisual();
- if(builderEnabled){
-   const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
- } else {
-   $("canvas").replaceChildren(svg);
+}
+function importGroupId(fileName){
+ const base=fileName.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"_");
+ let id=/^[A-Za-z_]/.test(base)?base:`import_${base||"arquivo"}`;
+ const existing=new Set([...svg.querySelectorAll("[id]")].map(el=>el.id));
+ const root=id;let suffix=2;
+ while(existing.has(id))id=`${root}_${suffix++}`;
+ return id;
+}
+function importSvg(source,fileName){
+ if(!svg){alert("Carregue um SVG antes de importar.");return false}
+ const doc=new DOMParser().parseFromString(source,"image/svg+xml");
+ if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){
+   throw new Error("O arquivo não é um SVG válido.");
  }
+ svg.querySelectorAll("[data-editor-overlay]").forEach(node=>node.remove());
+ const group=document.createElementNS(NS,"g");
+ group.setAttribute("id",importGroupId(fileName));
+ [...doc.documentElement.childNodes].forEach(node=>group.appendChild(document.importNode(node,true)));
+ const wrapper=document.createElementNS(NS,"g"),key="part-"+(++keyCounter);
+ wrapper.setAttribute("data-editor-wrapper",key);
+ wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.label=group.id;
+ group.setAttribute("data-editor-key",key);wrapper.appendChild(group);svg.appendChild(wrapper);
+ selected=[];
+ buildTree();refreshViewBoxOverlay();syncDimInputs(true);saveHistory();
+ if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+ return true;
 }
 function directChildWrappers(node){
  return [...node.children].filter(x=>x.hasAttribute("data-editor-wrapper"));
@@ -245,14 +276,53 @@ $("moveMode").onclick=()=>setMode("move");$("rotateMode").onclick=()=>setMode("r
 $("left").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle-5);$("right").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle+5);
 $("zUp").onclick=()=>changeZOrder("up");$("zDown").onclick=()=>changeZOrder("down");$("zFront").onclick=()=>changeZOrder("front");$("zBack").onclick=()=>changeZOrder("back");
 $("reset").onclick=()=>{if(!selected.length)return;topSelectedWrappers().forEach(w=>{w.dataset.tx="0";w.dataset.ty="0";w.dataset.angle="0";renderTransform(w.firstElementChild)});saveHistory();updateTreeSelection()};
-$("file").onchange=async e=>{
- const f=e.target.files[0];if(!f)return;
+async function importSelectedFile(f){
+ const extension=f.name.split(".").pop().toLowerCase();
+ if(extension==="svg"||f.type==="image/svg+xml"){
+   return importSvg(await f.text(),f.name);
+ }
+ if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
+   throw new Error("Selecione um SVG ou uma imagem PNG, JPEG, WebP, BMP ou TIFF.");
+ }
+ if(!window.pywebview?.api||typeof window.pywebview.api.vectorize_image!=="function"){
+   throw new Error("A conversão de imagens para SVG requer o aplicativo desktop. Abra-o com executar.sh.");
+ }
+ const dataUrl=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=()=>reject(reader.error||new Error("Falha ao ler o arquivo selecionado."));
+   reader.readAsDataURL(f);
+ });
+ const imageData=String(dataUrl).split(",")[1];
+ if(!imageData)throw new Error("Não foi possível ler os dados da imagem selecionada.");
+ const result=await window.pywebview.api.vectorize_image(imageData,f.name);
+ if(!result?.svg)throw new Error(result?.error||"O conversor não retornou um SVG.");
+ return importSvg(result.svg,f.name);
+}
+async function handleSelectedFile(e,importOnly){
+ const files=[...e.target.files];if(!files.length)return;
  try{
+   if(importOnly){
+     if(!svg){alert("Carregue um SVG antes de importar.");return}
+     if(codeEnabled&&codeDirty&&!applyCode())return;
+     let imported=0;const failures=[];
+     for(const file of files){
+       try{
+         if(await importSelectedFile(file))imported++;
+       }catch(error){
+         failures.push(`${file.name}: ${error?.message||String(error)}`);
+       }
+     }
+     if(imported)$("codeStatus").textContent=`${imported} arquivo(s) importado(s) para o SVG atual.`;
+     if(failures.length)alert("Não foi possível importar:\n"+failures.join("\n"));
+     return;
+   }
+   const f=files[0];
    const extension=f.name.split(".").pop().toLowerCase();
    if(extension==="svg"||f.type==="image/svg+xml"){
      const source=await f.text();
      loadSvg(source);
-     if(codeEnabled)syncCodeFromVisual();
+     if(codeEnabled&&!codeDirty)syncCodeFromVisual();
      return;
    }
    if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
@@ -275,7 +345,7 @@ $("file").onchange=async e=>{
    const result=await window.pywebview.api.vectorize_image(imageData,f.name);
    if(!result?.svg)throw new Error(result?.error||"O conversor não retornou um SVG.");
    loadSvg(result.svg);
-   if(codeEnabled)syncCodeFromVisual();
+   if(codeEnabled&&!codeDirty)syncCodeFromVisual();
    $("codeStatus").textContent="Imagem convertida para SVG vetorial.";
  }catch(error){
    const message=error?.message||String(error);
@@ -284,7 +354,10 @@ $("file").onchange=async e=>{
  }finally{
    e.target.value="";
  }
-};
+}
+$("file").onchange=e=>handleSelectedFile(e,false);
+$("import").onclick=()=>$("importFile").click();
+$("importFile").onchange=e=>handleSelectedFile(e,true);
 $("canvas").addEventListener("pointerdown",e=>{
  if(!svg)return;
  const el=e.target.closest("[data-editor-key]");if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
