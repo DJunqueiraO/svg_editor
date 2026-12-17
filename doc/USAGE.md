@@ -5,6 +5,7 @@
 - **Carregar** substitui o documento atual pelo SVG ou imagem selecionada.
 - **Importar** permite selecionar vários arquivos e adiciona o conteúdo de cada um dentro de um grupo `<g id="nome_do_arquivo">`, sem substituir o elemento raiz nem o `viewBox` atual. Imagens rasterizadas também são vetorizadas e agrupadas dessa forma.
 - No aplicativo desktop, os seletores nativos lembram separadamente as últimas pastas de carregamento, importação e salvamento, mesmo depois de fechar e reabrir o programa.
+- O botão **Animações**, no painel Visual, alterna a pausa das animações SVG: aceso indica que estão ativadas; apagado indica que estão pausadas. O estado vale também para SVGs carregados ou atualizados depois.
 - Se o Code estiver vazio ao iniciar, um template SVG básico é criado automaticamente.
 
 ## Modos (abas)

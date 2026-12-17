@@ -1,9 +1,31 @@
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 let svg=null, selected=[], mode="move", drag=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
+let svgAnimationsStopped=false;
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
 function labelFor(el,i){return el.id||el.getAttribute("inkscape:label")||el.getAttribute("aria-label")||`${el.tagName.toLowerCase()} ${i+1}`}
 function wrappers(){return svg?[...svg.querySelectorAll(":scope [data-editor-wrapper]")]:[]}
 function wrapperOf(el){return el?.closest?.("[data-editor-wrapper]")||null}
+function updateAnimationStopButton(){
+ const button=$("stopAnimations");
+ button.classList.toggle("is-enabled",!svgAnimationsStopped);
+ button.classList.toggle("is-paused",svgAnimationsStopped);
+ button.setAttribute("aria-pressed",String(!svgAnimationsStopped));
+ button.title=svgAnimationsStopped?"Animações pausadas; clique para retomar":"Animações ativadas; clique para pausar";
+}
+function applySvgAnimationStopState(root=svg){
+ if(!root)return;
+ if(svgAnimationsStopped)root.setAttribute("data-editor-stop-animations","");
+ else root.removeAttribute("data-editor-stop-animations");
+ if(svgAnimationsStopped&&typeof root.pauseAnimations==="function")root.pauseAnimations();
+ else if(!svgAnimationsStopped&&typeof root.unpauseAnimations==="function")root.unpauseAnimations();
+}
+function toggleSvgAnimations(){
+ svgAnimationsStopped=!svgAnimationsStopped;
+ applySvgAnimationStopState();
+ updateAnimationStopButton();
+}
+$("stopAnimations").addEventListener("click",toggleSvgAnimations);
+updateAnimationStopButton();
 
 /* ===== Moldura do viewBox: dimensões visíveis e arrastáveis ===== */
 function round2(n){return Math.round(n*100)/100}
@@ -124,6 +146,7 @@ function loadSvg(source,{preserveViewport=false}={}){
  svg=document.importNode(doc.documentElement,true);svg.removeAttribute("width");svg.removeAttribute("height");
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
  $("canvas").replaceChildren(svg);
+ applySvgAnimationStopState(svg);
  selected=[];keyCounter=0;
  if(viewport){zoom=viewport.zoom;panX=viewport.panX}
  else{zoom=1;panX=0}
@@ -596,6 +619,7 @@ document.addEventListener("keydown",e=>{
 function serializeSvg(){
  if(!svg)return "";
  const clone=svg.cloneNode(true);
+ clone.removeAttribute("data-editor-stop-animations");
  clone.querySelectorAll("[data-editor-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
    const child=w.firstElementChild;

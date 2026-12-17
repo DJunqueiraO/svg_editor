@@ -21,6 +21,12 @@ header{gap:10px}
 header strong{margin-right:8px}
 .file-actions{display:flex;align-items:center;gap:8px}
 .file-actions>button{height:36px;min-width:88px;margin:0;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap}
+.canvas svg[data-editor-stop-animations],.canvas svg[data-editor-stop-animations] *{animation-play-state:paused!important}
+.animation-toggle{display:flex;align-items:center;gap:8px;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.animation-toggle::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:#68717e;box-shadow:0 0 0 2px #3a404a}
+.animation-toggle.is-enabled{background:#173d35;border-color:#37aa7b;color:#e5fff4;box-shadow:0 0 8px #2fa87555}
+.animation-toggle.is-enabled::before{background:#48e0a1;box-shadow:0 0 8px #48e0a1}
+.animation-toggle.is-paused{background:#343943;border-color:#505662;color:#9da5b2;box-shadow:none}
 .view-panel{min-width:0;min-height:0}
 #visualView{display:grid;grid-template-columns:260px 1fr;height:100%}
 #visualView[hidden],#codeView[hidden]{display:none}
