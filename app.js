@@ -113,21 +113,31 @@ function syncDimInputs(force){
  el.addEventListener("change",saveHistory);
 });
 
-function loadSvg(source){
+function loadSvg(source,{preserveViewport=false}={}){
+ if(previewTimer){clearTimeout(previewTimer);previewTimer=null}
+ const currentHost=svg?.parentElement||$("canvas");
+ const viewport=preserveViewport?{
+   zoom,panX,scrollTop:currentHost.scrollTop,scrollLeft:currentHost.scrollLeft
+ }:null;
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
  if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){alert("O arquivo não é um SVG válido.");return}
  svg=document.importNode(doc.documentElement,true);svg.removeAttribute("width");svg.removeAttribute("height");
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
  $("canvas").replaceChildren(svg);
- selected=[];keyCounter=0;zoom=1;panX=0;applyZoom();
+ selected=[];keyCounter=0;
+ if(viewport){zoom=viewport.zoom;panX=viewport.panX}
+ else{zoom=1;panX=0}
+ applyZoom();
  prepareDrawableElements(svg);
  viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
  buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyIndex=-1;saveHistory();
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
  if(builderEnabled){
    const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
- } else {
-   $("canvas").replaceChildren(svg);
+ }
+ if(viewport){
+   const host=builderEnabled?$("bldCanvas"):$("canvas");
+   host.scrollTop=viewport.scrollTop;host.scrollLeft=viewport.scrollLeft;
  }
 }
 function prepareDrawableElements(root){
@@ -899,10 +909,13 @@ $("codeEditor").addEventListener("input",()=>{
    previewTimer=setTimeout(()=>{
      const source=$("codeEditor").value,doc=new DOMParser().parseFromString(source,"image/svg+xml"),err=doc.querySelector("parsererror");
      if(err||doc.documentElement?.localName!=="svg"){$("codeStatus").textContent="Prévia aguardando um SVG válido";return;}
-     const start=$("codeEditor").selectionStart,end=$("codeEditor").selectionEnd,scroll=$("codeEditor").scrollTop;
-     loadSvg(source);codeDirty=false;lastCodeSnapshot=source;$("codeStatus").textContent="Prévia atualizada automaticamente";$("codeError").textContent="";
-     $("codeEditor").focus();$("codeEditor").setSelectionRange(start,end);$("codeEditor").scrollTop=scroll;
-   },120);
+     const editor=$("codeEditor"),hadFocus=document.activeElement===editor;
+     const start=editor.selectionStart,end=editor.selectionEnd,scroll=editor.scrollTop;
+     loadSvg(source,{preserveViewport:true});codeDirty=false;lastCodeSnapshot=source;
+     $("codeStatus").textContent="Prévia atualizada automaticamente";$("codeError").textContent="";
+     if(hadFocus)editor.focus();
+     editor.setSelectionRange(start,end);editor.scrollTop=scroll;
+   },400);
  }
 });
 function formatSvgSource(source){
