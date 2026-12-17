@@ -33,7 +33,7 @@ sudo apt install python3 python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0
 ./build_linux.sh
 ```
 
-The Linux build creates one executable file at `build/SVGEditor`; run it directly to open the editor. It bundles the Python app and its resources, but uses the system GTK3/WebKit2GTK libraries, which must be installed. On Windows, run `build_windows.sh` from Git Bash (with Python installed); it creates the single-file `build/windows-dist/SVGEditor.exe`. The Windows build requires the Microsoft Edge WebView2 Runtime on the target machine. The Windows script must run on Windows; PyInstaller does not cross-compile Windows executables from Linux.
+The Linux build creates one executable file at `build/SVGEditor`; run it directly to open the editor. It bundles the Python app and its resources, including the SVG icon used for the GTK window and application icon, but uses the system GTK3/WebKit2GTK libraries, which must be installed. Linux does not embed launcher icons into ELF executables; to show the icon in the desktop app menu, a `.desktop` launcher must be installed separately. On Windows, run `build_windows.sh` from Git Bash (with Python installed); it creates the single-file `build/windows-dist/SVGEditor.exe`. The Windows build requires the Microsoft Edge WebView2 Runtime on the target machine. The Windows script must run on Windows; PyInstaller does not cross-compile Windows executables from Linux.
 
 ## Alternative
 
