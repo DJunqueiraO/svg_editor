@@ -7,9 +7,9 @@ A lightweight editor for opening SVG files, selecting and transforming parts, an
 From the project directory, run:
 
 ```bash
-chmod +x instalar.sh executar.sh
-./instalar.sh
-./executar.sh
+chmod +x install.sh execute.sh
+./install.sh
+./execute.sh
 ```
 
 The app uses **pywebview** to open in a native window. On Linux, pywebview requires a WebKitGTK backend. On Ubuntu/Debian-based distributions, install these packages if needed:
@@ -18,7 +18,22 @@ The app uses **pywebview** to open in a native window. On Linux, pywebview requi
 sudo apt install python3-gi python3-gi-cairo gir1.2-webkit2-4.1
 ```
 
-On other distributions, install the equivalent GTK3/WebKit2GTK packages. `executar.sh` uses the project's `.venv/bin/python` when available. You can also run `.venv/bin/python run.py` directly.
+On other distributions, install the equivalent GTK3/WebKit2GTK packages. `execute.sh` uses the project's `.venv/bin/python` when available. You can also run `.venv/bin/python run.py` directly.
+
+## SVGs for AI-assisted 2D game development
+
+SVGs can be useful assets in AI-assisted 2D game development because they are both renderable graphics and structured, readable text. Their XML describes paths, shapes, colors, transforms, and groups explicitly, so tools and AI models can inspect, calculate, generate, and modify individual parts instead of treating the artwork as an opaque bitmap. This makes SVGs practical for creating and iterating on sprites, poses, and other vector assets. An SVG is therefore not necessarily just a flattened image: it is code describing graphic elements, and can also include reusable structure and animation.
+
+## Build desktop releases
+
+Build each release on its target operating system. On Linux, install Python 3, PyGObject, GTK3, and WebKit2GTK 4.1 development/runtime packages. On Ubuntu/Debian:
+
+```bash
+sudo apt install python3 python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+./build_linux.sh
+```
+
+The Linux build creates one executable file at `build/SVGEditor`; run it directly to open the editor. It bundles the Python app and its resources, but uses the system GTK3/WebKit2GTK libraries, which must be installed. On Windows, run `build_windows.sh` from Git Bash (with Python installed); it creates the single-file `build/windows-dist/SVGEditor.exe`. The Windows build requires the Microsoft Edge WebView2 Runtime on the target machine. The Windows script must run on Windows; PyInstaller does not cross-compile Windows executables from Linux.
 
 ## Alternative
 

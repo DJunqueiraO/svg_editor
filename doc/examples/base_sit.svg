@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-47.48 -4.2 150 150">
+  <style>
+    @keyframes idle-body {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(0.6px); }
+    }
+    @keyframes idle-head {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(0.6deg); }
+    }
+    @keyframes idle-left-arm {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(0.8deg); }
+    }
+    @keyframes idle-left-forearm {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-0.8deg); }
+    }
+    @keyframes idle-right-arm {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-0.8deg); }
+    }
+    @keyframes idle-right-forearm {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(0.8deg); }
+    }
+    @keyframes idle-left-leg {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-0.35deg); }
+    }
+    @keyframes idle-right-leg {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(0.35deg); }
+    }
+    #body_group {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: idle-body 2.6s infinite ease-in-out;
+    }
+    #head {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: idle-head 2.6s infinite ease-in-out;
+    }
+    #left_shoulder {
+      transform-box: fill-box;
+      transform-origin: top center;
+      animation: idle-left-arm 2.6s infinite ease-in-out;
+    }
+    #left_forearm {
+      transform-box: fill-box;
+      transform-origin: top center;
+      animation: idle-left-forearm 2.6s infinite ease-in-out;
+    }
+    #right_shoulder {
+      transform-box: fill-box;
+      transform-origin: top center;
+      animation: idle-right-arm 2.6s infinite ease-in-out;
+    }
+    #right_forearm {
+      transform-box: fill-box;
+      transform-origin: top center;
+      animation: idle-right-forearm 2.6s infinite ease-in-out;
+    }
+    #left_thigh {
+      transform-box: fill-box;
+      transform-origin: top center;
+      animation: idle-left-leg 2.6s infinite ease-in-out;
+    }
+    #right_thigh {
+      transform-box: fill-box;
+      transform-origin: top center;
+      animation: idle-right-leg 2.6s infinite ease-in-out;
+    }
+  </style>
+  <g transform="translate(-16.978363037109375 -1.1086807250976562) translate(41.61361312866211 63.558258056640625) rotate(0) translate(-41.61361312866211 -63.558258056640625)">
+    <g transform="translate(-0.2760124206542969 1.1621551513671875) translate(41.76233673095703 63.571428298950195) rotate(0) translate(-41.76233673095703 -63.571428298950195)">
+      <g id="left_shoulder" transform="translate(-17.155710220336914 0.3710479736328125) translate(41.75877571105957 63.57078170776367) rotate(0) translate(-41.75877571105957 -63.57078170776367)">
+        <rect x="35" y="40" width="10" height="15" fill="#f0f000" />
+        <g id="left_forearm">
+          <rect x="36" y="55" width="10" height="22" fill="#00f0f0" />
+          <g id="lefthand">
+            <rect x="39" y="77" width="8" height="10" fill="#0000ff" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g id="leftankle" transform="translate(-3.6813011169433594 0.5990142822265625) translate(35.49982929229736 123.97462463378906) rotate(0) translate(-35.49982929229736 -123.97462463378906)">
+    <g transform="translate(13.767988204956055 -33.468467712402344) translate(25.999998092651367 119.5) rotate(22.9687093978106) translate(-25.999998092651367 -119.5)"><rect x="22" y="111" width="8" height="17" fill="#0000ff" /></g>
+  </g>
+  <g transform="translate(-5.988731384277344 -0.3804168701171875) translate(30.928532600402832 109.29853057861328) rotate(0) translate(-30.928532600402832 -109.29853057861328)">
+    <g id="left_thigh" transform="translate(-5.206995010375977 -0.31476593017578125) translate(32.96412372589111 108.9999771118164) rotate(0) translate(-32.96412372589111 -108.9999771118164)">
+      <g transform="translate(8.895198822021484 -18.07752227783203) translate(28.909783363342285 96.94961929321289) rotate(60.49884542442297) translate(-28.909783363342285 -96.94961929321289)"><rect x="23" y="82" width="12" height="30" fill="#ff0000" /></g>
+    </g>
+  </g>
+  <g transform="translate(12.258346557617188 -38.04783630371094) translate(24.500000953674316 132.5) rotate(-181.25697888399952) translate(-24.500000953674316 -132.5)"><g id="leftfeet">
+    <rect x="18" y="129" width="13" height="7" fill="#ff0000" />
+  </g></g>
+  <g id="body_group">
+    <g id="head">
+      <rect x="14" y="10" width="23" height="27" fill="#00ff00" />
+    </g>
+    <g id="neck">
+      <rect x="20" y="37" width="10" height="3" fill="#00f0f0" />
+    </g>
+    <g id="breast">
+      <rect x="10" y="40" width="25" height="30" fill="#ff0000" />
+    </g>
+    <g id="belly">
+      <rect x="14" y="70" width="17" height="13" fill="#00ff00" />
+    </g>
+  </g>
+  <g id="rightankle" transform="translate(-3.6813011169433594 0.5990142822265625) translate(35.49982929229736 123.97462463378906) rotate(0) translate(-35.49982929229736 -123.97462463378906)">
+    <g transform="translate(9.761163711547852 -31.15972137451172) translate(25.999998092651367 119.5) rotate(68.8860823136204) translate(-25.999998092651367 -119.5)"><rect x="22" y="111" width="8" height="17" fill="#0000ff" /></g>
+  </g>
+  <g transform="translate(-5.988731384277344 -0.3804168701171875) translate(30.928532600402832 109.29853057861328) rotate(0) translate(-30.928532600402832 -109.29853057861328)">
+    <g id="right_thigh" transform="translate(-5.206995010375977 -0.31476593017578125) translate(32.96412372589111 108.9999771118164) rotate(0) translate(-32.96412372589111 -108.9999771118164)">
+      <g transform="translate(7.295999526977539 -13.726264953613281) translate(29.031214714050293 97.03609085083008) rotate(81.83674354456849) translate(-29.031214714050293 -97.03609085083008)"><rect x="23" y="82" width="12" height="30" fill="#ff0000" /></g>
+    </g>
+  </g>
+  <g transform="translate(3.814258575439453 -38.08696746826172) translate(24.500000953674316 132.5) rotate(0) translate(-24.500000953674316 -132.5)"><g id="rightfeet">
+    <rect x="18" y="129" width="13" height="7" fill="#ff0000" />
+  </g></g>
+  <g transform="translate(-16.978363037109375 -1.1086807250976562) translate(41.61361312866211 63.558258056640625) rotate(0) translate(-41.61361312866211 -63.558258056640625)">
+    <g transform="translate(-0.2760124206542969 1.1621551513671875) translate(41.76233673095703 63.571428298950195) rotate(0) translate(-41.76233673095703 -63.571428298950195)">
+      <g id="right_shoulder" transform="translate(-17.155710220336914 0.3710479736328125) translate(41.75877571105957 63.57078170776367) rotate(0) translate(-41.75877571105957 -63.57078170776367)">
+        <rect x="35" y="40" width="10" height="15" fill="#f0f000" />
+        <g transform="translate(3.2416229248046875 -2.0252609252929688) translate(41.47443771362305 70.99440002441406) rotate(-14.06302361667369) translate(-41.47443771362305 -70.99440002441406)"><g id="right_forearm">
+          <rect x="36" y="55" width="10" height="22" fill="#00f0f0" />
+          <g id="righthand">
+            <rect x="39" y="77" width="8" height="10" fill="#0000ff" />
+          </g>
+        </g></g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -10,7 +10,8 @@ import sys
 
 import webview
 
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+ICON_PATH = APP_DIR / "assets" / "svg-editor.svg"
 DEFAULT_NAME = "edited_artwork.svg"
 
 
@@ -195,5 +196,12 @@ if __name__ == "__main__":
     # The window instance is available only after creation; the API needs it
     # to open native GTK dialogs.
     api.window = webview.windows[0]
+    if sys.platform == "linux":
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+
+        Gtk.Window.set_default_icon_from_file(str(ICON_PATH))
     # Force GTK on Linux to avoid initializing Qt before the correct backend.
     webview.start(gui="gtk", debug=False)
