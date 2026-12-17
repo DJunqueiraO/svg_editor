@@ -1,39 +1,43 @@
-# Funcionalidades
+# Features
 
-## Modo Visual
+## Visual mode
 
-- Selecionar elementos clicando neles (com `Ctrl/Cmd` para multisseleção conforme implementação).
-- **Mover** e **girar** elementos selecionados (modos Mover/Girar ou atalhos).
-- Árvore de camadas/estrutura (`#parts`) para navegar e selecionar.
-- Ajuste de rotação por controle numérico/slider quando aplicável.
-- Reordenação (Z-order): subir/descer, trazer para frente/trás (botões e atalhos).
-- Moldura do `viewBox`: arrastar alças para redimensionar/mover a área visível; campos numéricos em `vbX`, `vbY`, `vbW`, `vbH`.
-- Zoom: `Ctrl` + roda do mouse.
-- Pan horizontal: `Shift` + roda (ou rolagem conforme implementação).
+- Select elements by clicking them (`Ctrl`/`Cmd` supports multi-selection where implemented).
+- Move and rotate selected elements using the Move/Rotate modes or keyboard shortcuts.
+- Navigate and select parts in the layer/structure tree (`#parts`).
+- Adjust rotation with the slider when applicable.
+- Reorder elements in Z-order: raise/lower or bring to front/send to back using buttons and shortcuts.
+- Resize or move the visible area using the `viewBox` frame handles and the `vbX`, `vbY`, `vbW`, and `vbH` numeric fields.
+- Zoom with `Ctrl` + mouse wheel.
+- Pan horizontally with `Shift` + mouse wheel.
+- Toggle SVG SMIL and CSS animations with the **Animations** button. Its illuminated state indicates that animations are enabled; the dimmed state indicates that they are paused.
 
-## Modo Code
+## Code mode
 
-- Editor de texto (`<textarea>`) com destaque visual (camada sobreposta) para tags, atributos, strings e CSS em `<style>`.
-- Sincronização em tempo real: ao editar, após breve debounce o SVG é reprocessado se Visual ou Builder/Clippath estiverem ativos junto com Code.
-- `Ctrl+X`: se não houver seleção, recorta a linha atual; caso contrário, corte normal.
-- `Tab` insere espaços.
-- `Ctrl+S` exporta.
+- A `<textarea>` code editor with a syntax-highlighted overlay for tags, attributes, strings, and CSS inside `<style>`.
+- Live synchronization: after a short debounce, edits reload the SVG when Code is open alongside Visual or Builder.
+- `Ctrl+X` cuts the current line when there is no selection; otherwise, it performs the standard cut operation.
+- `Tab` inserts spaces.
+- `Ctrl+S` exports the SVG.
+- `Ctrl+Shift+F` formats the SVG while preserving its behavior; it does not remove groups whose redundancy cannot be verified.
 
-## Modo Builder
+## Builder mode
 
-- **Formas SVG**: botões para inserir `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, `g` no centro do `viewBox`. Quando há seleção, a inserção pode ocorrer no contexto do grupo selecionado (conforme lógica do editor).
+- **SVG Shapes**: buttons insert `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, or `g` at the center of the `viewBox`. When an element is selected, insertion may occur inside its group.
+- Tools can add reusable resources inside `defs`.
+- A dedicated Path Cutter panel provides path editing tools.
 
-## Modo Clippath
+## Clip paths
 
-- Seção dedicada para criar/aplicar `clipPath` a elementos selecionados.
-- Formas disponíveis (vermelhas): **Rect**, **Circle**, **Ellipse**. Ao clicar, é criado um `<clipPath>` em `<defs>` com id gerado (ex.: `clip1`) contendo a forma como “janela”/recorte, e aplicado via `clip-path="url(#...)"` aos **wrappers** dos elementos selecionados.
-- Fluxo recomendado: selecione elementos no **Visual** (incluindo multisseleção e `Ctrl+A`), depois abra **Clippath** e escolha a forma.
+- Create and apply `clipPath` elements to selected elements.
+- Available shapes: **Rect**, **Circle**, and **Ellipse**. The editor creates a `<clipPath>` inside `<defs>` with a generated ID (for example, `clip1`) and applies it with `clip-path="url(#...)"` to selected wrappers.
+- Recommended workflow: select elements in **Visual** (including multi-selection and `Ctrl+A`), then open **Clippath** and choose a shape.
 
-## Histórico
+## History
 
-- Undo/Redo do estado do SVG (histórico em memória, com limite).
-- Inclui mudanças estruturais/atributos controlados pelo editor (conforme `historySnapshot`).
+- Undo/redo for SVG state, stored in a bounded in-memory history.
+- Includes structural and attribute changes controlled by the editor.
 
-## Exportação
+## Export
 
-- Gera XML SVG com declaração XML e serializa o DOM, removendo overlays/atributos auxiliares de edição quando apropriado.
+- Generates SVG XML with an XML declaration and serializes the DOM, removing overlays and editor-only attributes where appropriate.

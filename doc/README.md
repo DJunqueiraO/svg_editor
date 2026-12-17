@@ -1,21 +1,25 @@
-# Editor SVG — Documentação
+# SVG Editor Documentation
 
-Editor SVG web (HTML/CSS/JS) com três modos de edição: **Visual**, **Code** e **Builder**. Permite carregar, editar, salvar e exportar arquivos `.svg`.
+A web-based SVG editor (HTML/CSS/JavaScript) with three editing modes: **Visual**, **Code**, and **Builder**. It can load, edit, save, and export `.svg` files.
 
-## Sumário
+## Contents
 
-- [Visão geral](USAGE.md)
-- [Funcionalidades](FEATURES.md)
-- [Arquitetura e arquivos](ARCHITECTURE.md)
-- [Atalhos de teclado](SHORTCUTS.md)
+- [Overview](USAGE.md)
+- [Features](FEATURES.md)
+- [Architecture and files](ARCHITECTURE.md)
+- [Keyboard shortcuts](SHORTCUTS.md)
 
-## Início rápido
+## Quick start
 
-1. Abra `index.html` em um navegador moderno (ou use `launcher.py` / `run.py` do projeto, se disponível).
-2. Use **Carregar SVG** para abrir um arquivo `.svg`.
-3. Edite em **Visual** (arrastar/girar, árvore de camadas), **Builder** (inserir formas e recursos em `defs`) ou **Code** (edição direta do XML/SVG).
+1. Open `index.html` in a modern browser, or launch the desktop app with `run.py`.
+2. Click **Load** to open an `.svg` file.
+3. Edit in **Visual** (drag/rotate and use the layer tree), **Builder** (insert shapes and resources into `defs`), or **Code** (edit SVG/XML directly).
 
-## Requisitos
+## Requirements
 
-- Navegador com suporte a SVG, DOMParser, File API.
-- Para “Salvar como” nativo em alguns ambientes, pode haver integração via `pywebview` (opcional); caso contrário, usa download do navegador.
+- A browser with SVG, DOMParser, and File API support.
+- Some environments can use the optional `pywebview` integration for a native **Save As** dialog; otherwise, the browser downloads the file.
+
+## Language
+
+English is the default language for the project. Keep the interface and documentation in English unless another language is explicitly requested as a localization.

@@ -1,7 +1,7 @@
-Feature Path Cutter: Estou implementando o path cutter, mas ainda enfrenta problemas.
+Path Cutter feature: The Path Cutter is being implemented, but it still has issues.
 
-- Ao tentar cortar agora, ele elimina partes do path fora do raio de corte
+- When cutting, it removes parts of the path outside the cutting radius.
 
-Eu quero:
+Expected behavior:
 
-- Ao passar o Raio do Path Cutter, Devem ser eliminadas exclusivamente as partes abaixo dele, resultando em mudanças no svg, por ex: se eu passo o cutter no meio de um path, deve eliminar aquela parte do path resultado em 2 paths independentes, se no meio de 2 paths, vai quebrando eles, de forma a ir cortando a imagem
+- Only path segments within the Path Cutter's radius should be removed, updating the SVG. For example, cutting through the middle of one path should remove that section and leave two independent paths. Cutting across multiple paths should split each affected path, progressively cutting through the image.

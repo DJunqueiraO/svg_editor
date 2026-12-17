@@ -1,33 +1,33 @@
-# Arquitetura e arquivos
+# Architecture and files
 
-## Arquivos principais
+## Main files
 
-| Arquivo | Papel |
-|--------|--------|
-| `index.html` | Estrutura da UI: abas (Visual/Code/Builder), painéis, botões, containers `#canvas`, `#bldCanvas`, editor de código. |
-| `style.css` | Estilos da interface, layouts split, temas escuros, estilos do Builder e borracha ativa. |
-| `app.js` | Lógica principal: carregamento SVG, wrappers de edição, transformações, histórico, Code sync/highlight, Builder (inserção, defs, borracha), export. |
-| `README.md` (raiz) | Notas gerais do projeto (se presente). |
-| `doc/*.md` | Documentação detalhada (esta pasta). |
+| File | Purpose |
+|------|---------|
+| `index.html` | UI structure: Visual/Code/Builder tabs, panels, buttons, `#canvas` and `#bldCanvas` containers, and code editor. |
+| `style.css` | Interface styles, split layouts, dark theme, Builder styles, and active eraser styling. |
+| `app.js` | Main logic: SVG loading, editing wrappers, transforms, history, Code synchronization/highlighting, Builder tools, and export. |
+| `README.md` (root) | General project documentation. |
+| `doc/*.md` | Detailed documentation. |
 
-## Conceitos no código (resumo)
+## Code concepts
 
-- **`svg`**: referência ao elemento `<svg>` atualmente carregado (movido entre `#canvas` e `#bldCanvas` conforme o modo).
-- **Wrappers**: elementos `<g data-editor-wrapper="...">` criados em torno de nós desenháveis para aplicar translação/rotação de forma controlada (`data-tx`, `data-ty`, `data-angle`).
-- **`drawable`**: seletor lógico de tags tratadas como editáveis (path, rect, circle, ellipse, line, polyline, polygon, text, use, image, g em contextos filtrados).
-- **`viewBox`**: garantido/ajustado via `viewBoxEnsure`; overlay visual desenhado dinamicamente (removido antes de serializar/exportar).
-- **Histórico**: `history` / `historyIndex`, snapshots via `historySnapshot()` / `restoreHistory()`.
-- **Code**: `syncCodeFromVisual()` usa `serializeSvg()`; edição no textarea pode acionar `loadSvg()` após debounce quando em split com Visual/Builder.
+- **`svg`**: reference to the currently loaded `<svg>` element (moved between `#canvas` and `#bldCanvas` depending on the active mode).
+- **Wrappers**: `<g data-editor-wrapper="...">` elements created around drawable nodes to apply controlled translation and rotation (`data-tx`, `data-ty`, `data-angle`).
+- **`drawable`**: selector for editable element types (path, rect, circle, ellipse, line, polyline, polygon, text, use, image, and selected groups).
+- **`viewBox`**: ensured or adjusted by `viewBoxEnsure`; a visual overlay is drawn dynamically and removed before serialization/export.
+- **History**: `history` / `historyIndex`, with snapshots created by `historySnapshot()` and restored by `restoreHistory()`.
+- **Code**: `syncCodeFromVisual()` uses `serializeSvg()`; editing the textarea can trigger `loadSvg()` after a debounce when Code is split with Visual or Builder.
 
-## Clippath
+## Clip paths
 
-- Aba/painel “Clippath”: botões criam um `<clipPath>` em `<defs>` (id `clip*`) contendo `rect`/`circle`/`ellipse` e definem `clip-path` nos wrappers selecionados (`topSelectedWrappers`).
+The **Clippath** panel creates a `<clipPath>` inside `<defs>` (with an ID such as `clip1`) containing a `rect`, `circle`, or `ellipse`, then assigns `clip-path` to the selected wrappers via `topSelectedWrappers`.
 
-## Exportação
+## Export
 
-- `serializeSvg()` clona o SVG, remove overlays e atributos auxiliares de edição, desmonta wrappers quando seguro, remove estilos/marks de seleção e retorna string com declaração XML.
+`serializeSvg()` clones the SVG, removes overlays and editor-only attributes, unwraps wrappers when safe, removes selection styles/markers, and returns an XML string with a declaration.
 
-## Limitações conhecidas
+## Known limitations
 
-- `clipPath` aplicado via editor usa formas geradas automaticamente (posicionadas no centro do `viewBox`); ajustes finos podem exigir edição no Code.
-- SVGs muito complexos ou com estruturas incomuns podem exigir ajustes manuais no Code.
+- Clip paths created by the editor use automatically generated shapes positioned at the center of the `viewBox`; fine adjustments may require editing in Code.
+- Complex SVGs or unusual structures may require manual adjustments in Code.

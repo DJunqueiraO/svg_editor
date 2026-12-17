@@ -13,7 +13,7 @@
 .vb-grid label{margin:0;font-size:11px;color:#aeb6c4;display:flex;flex-direction:column;gap:3px}
 .vb-grid input{width:100%;background:#22252b;border:1px solid #505662;color:#e8eaf0;padding:5px 6px;border-radius:4px;font:12px ui-monospace,SFMono-Regular,Consolas,monospace}
 
-/* Abas Visual / Code */
+/* Visual / Code tabs */
 header{gap:10px}
 .view-tabs{display:flex;align-items:center;gap:4px;margin-right:auto}
 .view-tabs .tab{min-width:76px;background:transparent;border-color:transparent;color:#aeb6c4}
@@ -50,7 +50,7 @@ header strong{margin-right:8px}
 #codeEditor::placeholder{color:#929ba9}
 #codeEditor::selection{background:rgba(66,165,232,.35);color:transparent}
 
-/* Convenções de cor do realce SVG/XML */
+/* SVG/XML syntax highlighting colors */
 #codeHighlight .xml-punct{color:#8fa3bb}
 #codeHighlight .xml-tag{color:#569cd6}
 #codeHighlight .xml-attr{color:#9cdcfe}
@@ -60,7 +60,7 @@ header strong{margin-right:8px}
 #codeHighlight .xml-doctype{color:#d7ba7d}
 #codeHighlight .xml-decl{color:#c586c0}
 
-/* Convenções de cor do CSS embutido em <style> e em atributos style="" */
+/* CSS syntax highlighting colors in <style> and style="" attributes */
 #codeHighlight .css-comment{color:#6a9955;font-style:italic}
 #codeHighlight .css-at{color:#c586c0}
 #codeHighlight .css-pe{color:#d7ba7d}
@@ -90,7 +90,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid #555d6a;border-radius:
 main{display:block;height:calc(100vh - 56px)}
 
 
-/* Visual e Code podem ficar ativos simultaneamente em duas colunas. */
+/* Visual and Code views can be shown side by side. */
 main.split-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;height:calc(100vh - 56px);overflow:hidden}
 main.single-view{display:block;height:calc(100vh - 56px)}
 main.split-view>#visualView,main.split-view>#codeView{width:100%;height:100%;min-width:0;min-height:0}
@@ -107,7 +107,7 @@ main.split-view .code-status{font-size:10px}
 .builder-view{height:100%;display:flex;flex-direction:column}
 .builder-layout{display:grid;grid-template-columns:310px 1fr;flex:1;min-height:0}
 
-/* Sidebar: scroll vertical contínuo, nada transborda */
+/* Sidebar: continuous vertical scrolling without overflow */
 .builder-side{
   border-right:1px solid #444b57;
   overflow-y:auto;overflow-x:hidden;
@@ -117,7 +117,7 @@ main.split-view .code-status{font-size:10px}
   scrollbar-width:thin;scrollbar-color:#3c4252 transparent;
 }
 
-/* Painéis colapsáveis (details/summary) */
+/* Collapsible panels (details/summary) */
 .builder-panel-collapsible{
   border-bottom:1px solid #393d46;
   padding:0;
@@ -144,11 +144,11 @@ main.split-view .code-status{font-size:10px}
 .builder-panel-collapsible > *:not(summary){
   padding:0 12px 12px;
 }
-/* Scroll horizontal interno dos grids */
+/* Internal horizontal scrolling for grids */
 .shape-scroll-wrap{overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#3c4252 transparent}
 .adv-scroll-wrap{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3c4252 transparent}
 
-/* Grid de formas */
+/* Shape grid */
 .shape-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;min-width:200px}
 .shape-btn{
   display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -160,7 +160,7 @@ main.split-view .code-status{font-size:10px}
 .shape-btn svg{width:28px;height:28px;color:#9fe8ff;flex-shrink:0}
 .shape-btn span{line-height:1.2}
 
-/* Seções do painel Avançado */
+/* Advanced panel sections */
 .adv-section-title{
   font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:#7a8898;
   margin:14px 0 6px;border-bottom:1px solid #333a46;padding-bottom:4px;
@@ -182,7 +182,7 @@ main.split-view .code-status{font-size:10px}
 .pathcutter-shape-btn:hover{background:#3b4655;border-color:#5a9bd5}
 .pathcutter-shape-btn.active{background:#26435b;border-color:#42a5e8;color:#9fe8ff}
 
-/* Área principal do builder */
+/* Main builder area */
 .builder-main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#141618}
 .builder-toolbar{height:40px;min-height:40px;padding:0 12px;display:flex;align-items:center;border-bottom:1px solid #393d46;background:#1a1c20}
 .builder-preview{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#1a1c20,#121314)}

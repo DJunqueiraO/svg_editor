@@ -1,99 +1,99 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Editor SVG</title><link rel="stylesheet" href="style.css"></head>
 <body>
 <header>
-  <strong>Editor SVG</strong>
-  <nav class="view-tabs" aria-label="Modo de edição">
+  <strong>SVG Editor</strong>
+  <nav class="view-tabs" aria-label="Editing modes">
     <button id="visualTab" class="tab active" type="button" aria-pressed="true">Visual</button>
     <button id="codeTab" class="tab" type="button" aria-pressed="false">Code</button>
     <button id="builderTab" class="tab" type="button" aria-pressed="false">Builder</button>
   </nav>
   <div class="file-actions">
-    <button id="load" type="button">Carregar</button>
+    <button id="load" type="button">Load</button>
     <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden>
-    <button id="import" type="button" disabled>Importar</button>
+    <button id="import" type="button" disabled>Import</button>
     <input id="importFile" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" multiple hidden>
-    <button id="export" type="button" disabled>Salvar</button>
+    <button id="export" type="button" disabled>Save</button>
   </div>
 </header>
 <main>
   <section id="visualView" class="view-panel active-view">
     <aside>
-      <h3>Camadas / estrutura SVG</h3>
-      <div class="tree-toolbar"><button id="expandAll">Expandir</button><button id="collapseAll">Recolher</button></div>
-      <div id="parts" class="parts"><p class="muted">Carregue um arquivo SVG.</p></div>
-      <hr><h3>Parte selecionada</h3><div id="selectedName" class="selected">Nenhuma</div>
-      <div class="tools"><button id="moveMode" class="active">Mover <kbd>M</kbd></button><button id="rotateMode">Girar <kbd>R</kbd></button></div>
-      <h3>Animações</h3>
-      <div class="tools"><button id="stopAnimations" class="animation-toggle" type="button" aria-pressed="true" title="Animações ativadas; clique para pausar">Animações</button></div>
-      <label>Rotação <output id="angleOut">0°</output></label><input id="angle" type="range" min="-180" max="180" value="0">
-      <div class="tools"><button id="left">−5°</button><button id="right">+5°</button><button id="reset">Resetar</button></div>
-      <h3>Dimensões do SVG (viewBox)</h3>
+      <h3>Layers / SVG Structure</h3>
+      <div class="tree-toolbar"><button id="expandAll">Expand All</button><button id="collapseAll">Collapse All</button></div>
+      <div id="parts" class="parts"><p class="muted">Load an SVG file.</p></div>
+      <hr><h3>Selected Part</h3><div id="selectedName" class="selected">None</div>
+      <div class="tools"><button id="moveMode" class="active">Move <kbd>M</kbd></button><button id="rotateMode">Rotate <kbd>R</kbd></button></div>
+      <h3>Animations</h3>
+      <div class="tools"><button id="stopAnimations" class="animation-toggle" type="button" aria-pressed="true" title="Animations enabled; click to pause">Animations</button></div>
+      <label>Rotation <output id="angleOut">0°</output></label><input id="angle" type="range" min="-180" max="180" value="0">
+      <div class="tools"><button id="left">−5°</button><button id="right">+5°</button><button id="reset">Reset</button></div>
+      <h3>SVG Dimensions (viewBox)</h3>
       <div class="vb-grid">
         <label>Min X<input id="vbX" type="number" step="0.5"></label>
         <label>Min Y<input id="vbY" type="number" step="0.5"></label>
-        <label>Largura<input id="vbW" type="number" step="0.5" min="1"></label>
-        <label>Altura<input id="vbH" type="number" step="0.5" min="1"></label>
+        <label>Width<input id="vbW" type="number" step="0.5" min="1"></label>
+        <label>Height<input id="vbH" type="number" step="0.5" min="1"></label>
       </div>
-      <p class="hint">A moldura azul na área visual mostra essas dimensões. Arraste as alças dos cantos e bordas para esticar; a alça central reposiciona a região.</p>
-      <h3>Ordem de sobreposição (Z)</h3>
-      <div class="tools z-tools"><button id="zUp" title="Avançar uma posição">↑ Subir</button><button id="zDown" title="Recuar uma posição">↓ Descer</button></div>
-      <div class="tools z-tools"><button id="zFront" title="Colocar na frente de todos">⇈ Trazer para frente</button><button id="zBack" title="Colocar atrás de todos">⇊ Enviar para trás</button></div>
-      <p class="hint">A ordem Z atua entre partes do mesmo grupo SVG. Selecione o grupo desejado na árvore.</p>
-      <h3>Atalhos</h3>
+      <p class="hint">The blue frame shows these dimensions in the visual area. Drag corner or edge handles to resize; drag the center handle to reposition it.</p>
+      <h3>Z-order</h3>
+      <div class="tools z-tools"><button id="zUp" title="Move up one position">↑ Raise</button><button id="zDown" title="Move down one position">↓ Lower</button></div>
+      <div class="tools z-tools"><button id="zFront" title="Bring to the front">⇈ Bring to Front</button><button id="zBack" title="Send to the back">⇊ Send to Back</button></div>
+      <p class="hint">Z-order changes apply among parts in the same SVG group. Select the desired group in the tree.</p>
+      <h3>Shortcuts</h3>
       <div class="shortcut-list">
-        <div><kbd>← ↑ ↓ →</kbd><span>Mover 1 unidade</span></div>
-        <div><kbd>Shift</kbd> + <kbd>Setas</kbd><span>Mover 10 unidades</span></div>
-        <div><kbd>Alt</kbd> + <kbd>← →</kbd><span>Girar 1°</span></div>
-        <div><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>← →</kbd><span>Girar 5°</span></div>
-        <div><kbd>M</kbd> / <kbd>R</kbd><span>Modo mover / girar</span></div>
-        <div><kbd>[</kbd> / <kbd>]</kbd><span>Descer / subir no Z</span></div>
-        <div><kbd>Shift</kbd> + <kbd>[ ]</kbd><span>Enviar ao fundo / trazer à frente</span></div>
-        <div><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd><span>Desfazer / refazer</span></div>
-        <div><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd><span>Copiar / colar</span></div>
-        <div><kbd>Ctrl</kbd> + <kbd>A</kbd><span>Selecionar tudo</span></div>
-        <div><kbd>Esc</kbd><span>Limpar seleção</span></div>
+        <div><kbd>← ↑ ↓ →</kbd><span>Move 1 unit</span></div>
+        <div><kbd>Shift</kbd> + <kbd>Arrow Keys</kbd><span>Move 10 units</span></div>
+        <div><kbd>Alt</kbd> + <kbd>← →</kbd><span>Rotate 1°</span></div>
+        <div><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>← →</kbd><span>Rotate 5°</span></div>
+        <div><kbd>M</kbd> / <kbd>R</kbd><span>Move / Rotate mode</span></div>
+        <div><kbd>[</kbd> / <kbd>]</kbd><span>Lower / raise in Z-order</span></div>
+        <div><kbd>Shift</kbd> + <kbd>[ ]</kbd><span>Send to back / bring to front</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd><span>Undo / redo</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd><span>Copy / paste</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>A</kbd><span>Select all</span></div>
+        <div><kbd>Esc</kbd><span>Clear selection</span></div>
       </div>
-      <p class="hint">Clique em uma peça ou selecione-a na árvore. Arraste para mover ou girar conforme o modo ativo. Shift+clique adiciona/remove peças.</p>
+      <p class="hint">Click a part or select it in the tree. Drag to move or rotate according to the active mode. Shift-click to add or remove parts from the selection.</p>
     </aside>
-    <section id="stage"><div id="canvas" class="canvas" tabindex="0"><div class="empty">Carregue um arquivo SVG para começar</div></div></section>
+    <section id="stage"><div id="canvas" class="canvas" tabindex="0"><div class="empty">Load an SVG file to get started</div></div></section>
   </section>
 
   <section id="builderView" class="view-panel builder-view" hidden>
     <div class="builder-layout">
       <aside class="builder-side">
 
-        <!-- PAINEL 1 — Formas SVG (com scroll próprio) -->
+        <!-- PANEL 1 — SVG Shapes (independent scrolling) -->
         <details class="builder-panel builder-panel-collapsible" open>
-          <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">Formas SVG</h3></summary>
-          <p class="hint" style="margin-top:8px">Clique para inserir no centro do viewBox. Com uma seleção, insere dentro do grupo selecionado quando possível.</p>
+          <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">SVG Shapes</h3></summary>
+          <p class="hint" style="margin-top:8px">Click to insert at the center of the viewBox. If a part is selected, the shape is inserted into its group when possible.</p>
           <div class="shape-scroll-wrap">
             <div class="shape-grid">
-              <button type="button" class="shape-btn" data-shape="rect" title="Retângulo">
+              <button type="button" class="shape-btn" data-shape="rect" title="Rectangle">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Rect</span></button>
-              <button type="button" class="shape-btn" data-shape="circle" title="Círculo">
+              <button type="button" class="shape-btn" data-shape="circle" title="Circle">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Circle</span></button>
-              <button type="button" class="shape-btn" data-shape="ellipse" title="Elipse">
+              <button type="button" class="shape-btn" data-shape="ellipse" title="Ellipse">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Ellipse</span></button>
               <button type="button" class="shape-btn" data-shape="line" title="Linha">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="18" x2="20" y2="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Line</span></button>
-              <button type="button" class="shape-btn" data-shape="polyline" title="Polilinha">
+              <button type="button" class="shape-btn" data-shape="polyline" title="Polyline">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4,18 8,8 14,14 20,5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg><span>Polyline</span></button>
-              <button type="button" class="shape-btn" data-shape="polygon" title="Polígono">
+              <button type="button" class="shape-btn" data-shape="polygon" title="Polygon">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 21,9 18,20 6,20 3,9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Polygon</span></button>
               <button type="button" class="shape-btn" data-shape="path" title="Path">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19 Q12 3 20 19 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Path</span></button>
-              <button type="button" class="shape-btn" data-shape="text" title="Texto">
+              <button type="button" class="shape-btn" data-shape="text" title="Text">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M12 6v14M9 20h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Text</span></button>
-              <button type="button" class="shape-btn" data-shape="image" title="Imagem">
+              <button type="button" class="shape-btn" data-shape="image" title="Image">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="10" r="1.8" fill="currentColor"/><path d="M3 17l5-5 4 4 2-2 7 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Image</span></button>
-              <button type="button" class="shape-btn" data-shape="g" title="Grupo">
+              <button type="button" class="shape-btn" data-shape="g" title="Group">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="12" y="12" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span>Group</span></button>
               <button type="button" class="shape-btn" data-shape="use" title="Use / clone">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="9" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="13" y="6" width="9" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.5"/></svg><span>Use</span></button>
-              <button type="button" class="shape-btn" data-shape="symbol" title="Symbol (reutilizável)">
+              <button type="button" class="shape-btn" data-shape="symbol" title="Reusable symbol">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/><text x="8" y="16" font-size="9" fill="currentColor">&lt;/&gt;</text></svg><span>Symbol</span></button>
               <button type="button" class="shape-btn" data-shape="foreignObject" title="foreignObject">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><text x="6" y="15" font-size="8" fill="currentColor">HTML</text></svg><span>Foreign</span></button>
@@ -101,23 +101,23 @@
           </div>
         </details>
 
-        <!-- PAINEL 2 — Path Cutter -->
+        <!-- PANEL 2 — Path Cutter -->
         <details class="builder-panel builder-panel-collapsible" open>
           <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">Path Cutter</h3></summary>
           <div class="adv-scroll-wrap">
             <div style="padding:4px 0 2px">
-              <label class="pathcutter-toggle"><input type="checkbox" id="pathCutterToggle"> Ativar Path Cutter</label>
-              <label for="pathCutterRadius" style="margin-top:8px">Raio do cortador: <output id="pathCutterRadiusOut">8</output> px</label>
+              <label class="pathcutter-toggle"><input type="checkbox" id="pathCutterToggle"> Enable Path Cutter</label>
+              <label for="pathCutterRadius" style="margin-top:8px">Cutter radius: <output id="pathCutterRadiusOut">8</output> px</label>
               <input type="range" id="pathCutterRadius" min="2" max="60" step="1" value="8">
-              <div class="pathcutter-shapes" role="group" aria-label="Formato do ponteiro do Path Cutter">
-                <button type="button" class="pathcutter-shape-btn active" data-cutter-shape="circle" aria-label="Ponteiro circular" aria-pressed="true" title="Ponteiro circular">
+              <div class="pathcutter-shapes" role="group" aria-label="Path Cutter cursor shape">
+                <button type="button" class="pathcutter-shape-btn active" data-cutter-shape="circle" aria-label="Circular cursor" aria-pressed="true" title="Circular cursor">
                   <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
                 </button>
-                <button type="button" class="pathcutter-shape-btn" data-cutter-shape="square" aria-label="Ponteiro quadrado" aria-pressed="false" title="Ponteiro quadrado">
+                <button type="button" class="pathcutter-shape-btn" data-cutter-shape="square" aria-label="Square cursor" aria-pressed="false" title="Square cursor">
                   <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
                 </button>
               </div>
-              <p class="hint">Ative e arraste sobre &lt;path&gt; no preview para remover os pontos que estiverem sob o raio do cortador.</p>
+              <p class="hint">Enable the tool and drag over &lt;path&gt; elements in the preview to remove points within the cutter radius.</p>
             </div>
 
           </div>
@@ -127,10 +127,10 @@
 
       <section class="builder-main">
         <div class="builder-toolbar">
-          <span id="bldStatus" class="code-status">Builder: clique em uma forma para inserir.</span>
+          <span id="bldStatus" class="code-status">Builder: click a shape to insert it.</span>
         </div>
         <div class="builder-preview" style="position:relative">
-          <div id="bldCanvas" class="canvas builder-canvas" tabindex="0"><div class="empty">Carregue um SVG para usar o Builder.</div></div>
+          <div id="bldCanvas" class="canvas builder-canvas" tabindex="0"><div class="empty">Load an SVG to use Builder.</div></div>
           <div id="pathCutterCursor" class="pathcutter-cursor" hidden></div>
         </div>
       </section>
@@ -138,21 +138,21 @@
   </section>
   <section id="codeView" class="view-panel code-view" hidden>
     <div class="code-toolbar">
-      <span>SVG source</span><span id="codeStatus" class="code-status">Edição em tempo real como no VS Code.</span>
+      <span>SVG source</span><span id="codeStatus" class="code-status">Live editing, like VS Code.</span>
     </div>
     <div id="codeFindBar" class="code-find-bar" hidden>
-      <input id="codeFindInput" type="search" placeholder="Localizar" aria-label="Localizar no código">
-      <button id="codeFindPrevious" type="button" title="Localizar anterior">↑</button>
-      <button id="codeFindNext" type="button" title="Localizar próximo">↓</button>
-      <input id="codeReplaceInput" type="text" placeholder="Substituir" aria-label="Substituir por">
-      <button id="codeReplace" type="button">Substituir</button>
-      <button id="codeReplaceAll" type="button">Substituir tudo</button>
+      <input id="codeFindInput" type="search" placeholder="Find" aria-label="Find in code">
+      <button id="codeFindPrevious" type="button" title="Find previous">↑</button>
+      <button id="codeFindNext" type="button" title="Find next">↓</button>
+      <input id="codeReplaceInput" type="text" placeholder="Replace with" aria-label="Replace with">
+      <button id="codeReplace" type="button">Replace</button>
+      <button id="codeReplaceAll" type="button">Replace All</button>
       <span id="codeFindStatus" role="status"></span>
-      <button id="codeFindClose" type="button" aria-label="Fechar localizar e substituir" title="Fechar">×</button>
+      <button id="codeFindClose" type="button" aria-label="Close find and replace" title="Close">×</button>
     </div>
     <div class="code-editor-wrap">
       <pre id="codeHighlight" aria-hidden="true"></pre>
-      <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Código SVG" placeholder="Carregue um SVG ou cole o código aqui..."></textarea>
+      <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="SVG code" placeholder="Load an SVG or paste code here..."></textarea>
     </div>
     <div id="codeError" class="code-error" role="status"></div>
   </section>

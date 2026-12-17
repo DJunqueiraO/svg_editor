@@ -1,27 +1,27 @@
-# Como usar
+# Usage
 
-## Carregar e importar
+## Load and import
 
-- **Carregar** substitui o documento atual pelo SVG ou imagem selecionada.
-- **Importar** permite selecionar vários arquivos e adiciona o conteúdo de cada um dentro de um grupo `<g id="nome_do_arquivo">`, sem substituir o elemento raiz nem o `viewBox` atual. Imagens rasterizadas também são vetorizadas e agrupadas dessa forma.
-- No aplicativo desktop, os seletores nativos lembram separadamente as últimas pastas de carregamento, importação e salvamento, mesmo depois de fechar e reabrir o programa.
-- O botão **Animações**, no painel Visual, alterna a pausa das animações SVG: aceso indica que estão ativadas; apagado indica que estão pausadas. O estado vale também para SVGs carregados ou atualizados depois.
-- Se o Code estiver vazio ao iniciar, um template SVG básico é criado automaticamente.
+- **Load** replaces the current document with the selected SVG or image.
+- **Import** accepts multiple files and adds each file's content inside a `<g id="filename">` group without replacing the current root element or `viewBox`. Raster images are vectorized and grouped in the same way.
+- In the desktop app, native file dialogs remember the last folders used for loading, importing, and saving, even after the app is restarted.
+- The **Animations** button in the Visual panel toggles SVG animation playback: illuminated means animations are enabled; dimmed means they are paused. The setting also applies to SVGs loaded or updated later.
+- If Code is empty on startup, a basic SVG template is created automatically.
 
-## Modos (abas)
+## Modes (tabs)
 
-- **Visual**: edição direta na área de desenho (seleção, mover, girar, zoom/pan no canvas, moldura do `viewBox`).
-- **Code**: editor de texto com realce básico de sintaxe SVG/CSS embutido. A edição é sincronizada em tempo real com Visual/Builder quando ambos estão ativos (com pequeno atraso/debounce).
-- **Builder**: painel à esquerda com ferramentas e formas; preview à direita. Útil para inserir elementos e recursos em `defs` sem editar XML manualmente.
+- **Visual**: edit directly on the drawing canvas (select, move, rotate, zoom/pan, and adjust the `viewBox` frame).
+- **Code**: text editor with basic syntax highlighting for SVG and embedded CSS. When both panels are active, edits synchronize with Visual/Builder after a short debounce.
+- **Builder**: tools and shapes in a sidebar with a preview. Use it to insert elements and resources into `defs` without editing XML manually.
 
-É possível usar **Code + Visual** ou **Code + Builder** em modo dividido (split).
+**Code + Visual** and **Code + Builder** can be used in split view.
 
-## Salvar / exportar
+## Save / export
 
-- Botão **Salvar SVG** exporta o SVG (tenta diálogo nativo quando disponível; senão faz download).
-- Atalho: `Ctrl+S` (ou `Cmd+S`) para exportar.
+- Click **Save** to export the SVG (uses a native save dialog when available; otherwise, the browser downloads the file).
+- Shortcut: `Ctrl+S` (or `Cmd+S`).
 
-## Dicas
+## Tips
 
-- Elementos desenháveis (path, rect, circle, etc.) são “embrulhados” internamente para permitir transformações (mover/girar) de forma consistente; na exportação o editor remove invólucros desnecessários.
-- A moldura azul indica o `viewBox` atual (pode ser ajustada por alças na borda).
+- Drawable elements (path, rect, circle, etc.) are wrapped internally to allow consistent transforms (move/rotate). Unnecessary wrappers are removed during export.
+- The blue frame indicates the current `viewBox` and can be adjusted with its edge handles.

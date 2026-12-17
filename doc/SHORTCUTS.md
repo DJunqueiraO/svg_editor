@@ -1,38 +1,38 @@
-# Atalhos de teclado
+# Keyboard shortcuts
 
-> Observação: alguns atalhos dependem do foco (janela/canvas/editor de código) e do modo ativo.
+> Some shortcuts depend on focus (window/canvas/code editor) and the active mode.
 
-## Gerais
+## General
 
-| Atalho | Ação |
-|--------|------|
-| `Ctrl+S` / `Cmd+S` | Exportar/salvar SVG (quando implementado no handler global) |
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+S` / `Cmd+S` | Export/save SVG (when handled by the global shortcut handler) |
 
-## Modo Visual / Builder (foco no canvas/área de edição, fora de campos de texto)
+## Visual / Builder mode (canvas or editing area focused, outside text fields)
 
-| Atalho | Ação |
-|--------|------|
-| `M` | Modo mover |
-| `R` | Modo girar |
-| Setas | Mover seleção (com modificadores conforme código: ex. `Shift` para passo maior, `Alt` para rotação em alguns casos) |
-| `Ctrl/Cmd+Z` | Desfazer |
-| `Ctrl/Cmd+Shift+Z` | Refazer |
-| `Ctrl/Cmd+Y` | Refazer |
-| `Ctrl/Cmd+C` | Copiar seleção |
-| `Ctrl/Cmd+V` | Colar |
-| `Ctrl/Cmd+A` | Selecionar tudo (conforme implementação) |
-| `Delete` / `Backspace` | Remover seleção (se implementado) |
-| `[` / `]` | Ajustar ordem Z (com `Shift` pode trazer/enviar ao fundo/topo, conforme código) |
-| `Esc` | Limpar seleção |
+| Shortcut | Action |
+|----------|--------|
+| `M` | Move mode |
+| `R` | Rotate mode |
+| Arrow keys | Move the selection (modifiers may change the step or rotate, depending on implementation) |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z` | Redo |
+| `Ctrl/Cmd+Y` | Redo |
+| `Ctrl/Cmd+C` | Copy selection |
+| `Ctrl/Cmd+V` | Paste |
+| `Ctrl/Cmd+A` | Select all (where implemented) |
+| `Delete` / `Backspace` | Remove selection (where implemented) |
+| `[` / `]` | Adjust Z-order; `Shift` may send to back or bring to front |
+| `Esc` | Clear selection |
 
-## Editor de Code
+## Code editor
 
-| Atalho | Ação |
-|--------|------|
-| `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Desfazer/Refazer do histórico do editor de código |
-| `Ctrl+S` | Exportar |
-| `Ctrl+Shift+F` | Formatar o código SVG |
-| `Ctrl+F` | Abrir localizar e substituir; `Enter`/`Shift+Enter` navega pelos resultados; use **Substituir** ou **Substituir tudo** para trocar texto |
-| `Ctrl+A` | Selecionar tudo |
-| `Tab` | Inserir espaços |
-| `Ctrl+X` | Se não houver seleção, recorta a linha atual; caso contrário, corte normal |
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo/redo in the code editor history |
+| `Ctrl+S` | Export |
+| `Ctrl+Shift+F` | Format SVG code |
+| `Ctrl+F` | Open find and replace; `Enter` / `Shift+Enter` navigates results; use **Replace** or **Replace All** to change text |
+| `Ctrl+A` | Select all |
+| `Tab` | Insert spaces |
+| `Ctrl+X` | Cut the current line if there is no selection; otherwise, perform a standard cut |
