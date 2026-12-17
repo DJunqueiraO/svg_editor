@@ -951,53 +951,32 @@ function formatSvgSource(source){
    throw new Error("SVG inválido: o documento precisa ter um elemento raiz <svg>.");
  }
  const serializer=new XMLSerializer();
- function cleanGroups(element,inheritedNamespace=""){
-   const declaredNamespace=element.getAttribute("xmlns");
-   if(element!==root&&declaredNamespace===inheritedNamespace)element.removeAttribute("xmlns");
-   const namespace=declaredNamespace||inheritedNamespace;
-   [...element.children].forEach(child=>cleanGroups(child,namespace));
-   if(element.localName!=="g"||!element.parentNode)return;
-   const children=[...element.children];
-   const hasOtherContent=[...element.childNodes].some(node=>
-     node.nodeType!==Node.ELEMENT_NODE&&
-     !(node.nodeType===Node.TEXT_NODE&&!(node.nodeValue||"").trim())
-   );
-   if(hasOtherContent)return;
-   const attributes=[...element.attributes].filter(attr=>attr.name!=="xmlns");
-   if(!children.length&&!attributes.length){
-     element.remove();
-     return;
-   }
-   if(children.length!==1)return;
-   const child=children[0];
-   if(!attributes.length){
-     element.replaceWith(child);
-   }else if(attributes.length===1&&attributes[0].name==="transform"&&
-             child.localName==="g"&&!child.hasAttribute("transform")){
-     child.setAttribute("transform",attributes[0].value);
-     element.replaceWith(child);
-   }
- }
- cleanGroups(root);
- function formatNode(node,depth){
+ const textSensitiveElements=new Set(["text","tspan","textpath","title","desc","style","script","foreignobject","metadata"]);
+ function formatNode(node,depth,preserveWhitespace=false){
    const indent="  ".repeat(depth);
    if(node.nodeType!==Node.ELEMENT_NODE)return indent+serializer.serializeToString(node);
+   const space=node.getAttributeNS("http://www.w3.org/XML/1998/namespace","space");
+   preserveWhitespace=space==="preserve"||(space!=="default"&&preserveWhitespace)||
+     textSensitiveElements.has(node.localName.toLowerCase());
+   if(preserveWhitespace)return indent+serializer.serializeToString(node);
    const elementChildren=[...node.childNodes].filter(child=>child.nodeType===Node.ELEMENT_NODE);
    const hasText=[...node.childNodes].some(child=>
-     child.nodeType===Node.TEXT_NODE&&/\S/.test(child.nodeValue||"")
+     (child.nodeType===Node.TEXT_NODE&&/\S/.test(child.nodeValue||""))||
+     child.nodeType===Node.CDATA_SECTION_NODE
    );
    if(!elementChildren.length||hasText)return indent+serializer.serializeToString(node);
    const opening=serializer.serializeToString(node.cloneNode(false)).replace(/\s*\/>$/u,">");
    const children=[...node.childNodes]
      .filter(child=>!(child.nodeType===Node.TEXT_NODE&&!(child.nodeValue||"").trim()))
-     .map(child=>formatNode(child,depth+1));
+     .map(child=>formatNode(child,depth+1,preserveWhitespace));
    return `${indent}${opening}\n${children.join("\n")}\n${indent}</${node.nodeName}>`;
  }
  const declaration=source.match(/^\s*(<\?xml[\s\S]*?\?>)/i)?.[1];
- const parts=[];
- if(declaration)parts.push(declaration);
- if(doc.doctype)parts.push(serializer.serializeToString(doc.doctype));
- parts.push(formatNode(root,0));
+ const parts=[...(declaration?[declaration]:[])];
+ [...doc.childNodes].forEach(node=>{
+   if(node.nodeType===Node.TEXT_NODE&&!(node.nodeValue||"").trim())return;
+   parts.push(formatNode(node,0));
+ });
  return parts.join("\n");
 }
 $("codeEditor").addEventListener("keydown",e=>{
