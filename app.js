@@ -1026,6 +1026,13 @@ function findCodeMatch(direction=1,focusEditor=true){
  while(match>=0){matches.push(match);match=text.indexOf(query,match+query.length)}
  if(focusEditor)editor.focus();
  editor.setSelectionRange(index,index+query.length);
+ const lineNumber=text.slice(0,index).split("\n").length-1;
+ const styles=getComputedStyle(editor),lineHeight=parseFloat(styles.lineHeight);
+ if(Number.isFinite(lineHeight)){
+   editor.scrollTop=lineNumber*lineHeight;
+   const highlight=$("codeHighlight");
+   if(highlight){highlight.scrollTop=editor.scrollTop;highlight.scrollLeft=editor.scrollLeft}
+ }
  status.textContent=`${matches.indexOf(index)+1} / ${matches.length}`;
  return true;
 }
