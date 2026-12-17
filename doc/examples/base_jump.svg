@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-47.48 -4.2 150 150">
+  <style>
+    @keyframes jump-body {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      18% { transform: translateY(6.5px) rotate(4deg); }
+      32% { transform: translateY(-2.5px) rotate(-2.5deg); }
+      52% { transform: translateY(-18px) rotate(1.5deg); }
+      72% { transform: translateY(-4.5px) rotate(3.5deg); }
+      84% { transform: translateY(5px) rotate(2.5deg); }
+    }
+    @keyframes jump-head {
+      0%, 100% { transform: rotate(0deg); }
+      18%, 84% { transform: rotate(4deg); }
+      52% { transform: rotate(-6deg); }
+    }
+    @keyframes jump-left-arm {
+      0%, 100% { transform: rotate(0deg); }
+      18% { transform: rotate(45deg); }
+      38% { transform: rotate(-130deg); }
+      55% { transform: rotate(-110deg); }
+      84% { transform: rotate(25deg); }
+    }
+    @keyframes jump-left-forearm {
+      0%, 100% { transform: rotate(-8deg); }
+      18% { transform: rotate(-25deg); }
+      45% { transform: rotate(-35deg); }
+      84% { transform: rotate(-30deg); }
+    }
+    @keyframes jump-right-arm {
+      0%, 100% { transform: rotate(0deg); }
+      18% { transform: rotate(52deg); }
+      38% { transform: rotate(-120deg); }
+      55% { transform: rotate(-100deg); }
+      84% { transform: rotate(30deg); }
+    }
+    @keyframes jump-right-forearm {
+      0%, 100% { transform: rotate(-8deg); }
+      18% { transform: rotate(-25deg); }
+      45% { transform: rotate(-40deg); }
+      84% { transform: rotate(-30deg); }
+    }
+    @keyframes jump-left-thigh {
+      0%, 100% { transform: rotate(0deg); }
+      18% { transform: rotate(-38deg); }
+      32% { transform: rotate(12deg); }
+      52% { transform: rotate(-52deg); }
+      72% { transform: rotate(-18deg); }
+      84% { transform: rotate(-32deg); }
+    }
+    @keyframes jump-left-ankle {
+      0%, 100% { transform: rotate(0deg); }
+      18% { transform: rotate(68deg); }
+      32% { transform: rotate(8deg); }
+      52% { transform: rotate(85deg); }
+      72% { transform: rotate(22deg); }
+      84% { transform: rotate(58deg); }
+    }
+    @keyframes jump-right-thigh {
+      0%, 100% { transform: rotate(0deg); }
+      18% { transform: rotate(-32deg); }
+      32% { transform: rotate(18deg); }
+      52% { transform: rotate(22deg); }
+      72% { transform: rotate(-10deg); }
+      84% { transform: rotate(-28deg); }
+    }
+    @keyframes jump-right-ankle {
+      0%, 100% { transform: rotate(0deg); }
+      18% { transform: rotate(62deg); }
+      32% { transform: rotate(12deg); }
+      52% { transform: rotate(55deg); }
+      72% { transform: rotate(18deg); }
+      84% { transform: rotate(52deg); }
+    }
+
+    #body_group {
+      transform-box: view-box;
+      transform-origin: 24px 83px;
+      animation: jump-body 1.1s infinite ease-in-out;
+    }
+    #head {
+      transform-box: view-box;
+      transform-origin: 25px 37px;
+      animation: jump-head 1.1s infinite ease-in-out;
+    }
+    #left_shoulder {
+      transform-box: view-box;
+      transform-origin: 40px 40px;
+      animation: jump-left-arm 1.1s infinite ease-in-out;
+    }
+    #left_forearm {
+      transform-box: view-box;
+      transform-origin: 41px 55px;
+      animation: jump-left-forearm 1.1s infinite ease-in-out;
+    }
+    #right_shoulder {
+      transform-box: view-box;
+      transform-origin: 40px 40px;
+      animation: jump-right-arm 1.1s infinite ease-in-out;
+    }
+    #right_forearm {
+      transform-box: view-box;
+      transform-origin: 41px 55px;
+      animation: jump-right-forearm 1.1s infinite ease-in-out;
+    }
+    #left_thigh {
+      transform-box: view-box;
+      transform-origin: 29px 82px;
+      animation: jump-left-thigh 1.1s infinite ease-in-out;
+    }
+    #leftankle {
+      transform-box: view-box;
+      transform-origin: 26px 111px;
+      animation: jump-left-ankle 1.1s infinite ease-in-out;
+    }
+    #right_thigh {
+      transform-box: view-box;
+      transform-origin: 29px 82px;
+      animation: jump-right-thigh 1.1s infinite ease-in-out;
+    }
+    #rightankle {
+      transform-box: view-box;
+      transform-origin: 26px 111px;
+      animation: jump-right-ankle 1.1s infinite ease-in-out;
+    }
+  </style>
+
+  <g id="body_group">
+    <g transform="translate(-16.978363037109375 -1.1086807250976562) translate(41.61361312866211 63.558258056640625) rotate(0) translate(-41.61361312866211 -63.558258056640625)">
+      <g transform="translate(-0.2760124206542969 1.1621551513671875) translate(41.76233673095703 63.571428298950195) rotate(0) translate(-41.76233673095703 -63.571428298950195)">
+        <g id="left_shoulder" transform="translate(-17.155710220336914 0.3710479736328125) translate(41.75877571105957 63.57078170776367) rotate(0) translate(-41.75877571105957 -63.57078170776367)">
+          <rect x="35" y="40" width="10" height="15" fill="#f0f000"/>
+          <g id="left_forearm">
+            <rect x="36" y="55" width="10" height="22" fill="#00f0f0"/>
+            <g id="lefthand">
+              <rect x="39" y="77" width="8" height="10" fill="#0000ff"/>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <g transform="translate(-5.988731384277344 -0.3804168701171875) translate(30.928532600402832 109.29853057861328) rotate(0) translate(-30.928532600402832 -109.29853057861328)">
+      <g id="left_thigh" transform="translate(-5.206995010375977 -0.31476593017578125) translate(32.96412372589111 108.9999771118164) rotate(0) translate(-32.96412372589111 -108.9999771118164)">
+        <rect x="23" y="82" width="12" height="30" fill="#ff0000"/>
+        <g id="leftankle" transform="translate(-3.6813011169433594 0.5990142822265625) translate(35.49982929229736 123.97462463378906) rotate(0) translate(-35.49982929229736 -123.97462463378906)">
+          <rect x="22" y="111" width="8" height="17" fill="#0000ff"/>
+          <g id="leftfeet">
+            <rect x="22" y="128" width="13" height="7" fill="#ff0000"/>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <g id="head">
+      <rect x="14" y="10" width="23" height="27" fill="#00ff00"/>
+    </g>
+    <g id="neck">
+      <rect x="20" y="37" width="10" height="3" fill="#00f0f0"/>
+    </g>
+    <g id="breast">
+      <rect x="10" y="40" width="25" height="30" fill="#ff0000"/>
+    </g>
+    <g id="belly">
+      <rect x="14" y="70" width="17" height="13" fill="#00ff00"/>
+    </g>
+
+    <g transform="translate(-5.988731384277344 -0.3804168701171875) translate(30.928532600402832 109.29853057861328) rotate(0) translate(-30.928532600402832 -109.29853057861328)">
+      <g id="right_thigh" transform="translate(-5.206995010375977 -0.31476593017578125) translate(32.96412372589111 108.9999771118164) rotate(0) translate(-32.96412372589111 -108.9999771118164)">
+        <rect x="23" y="82" width="12" height="30" fill="#ff0000"/>
+        <g id="rightankle" transform="translate(-3.6813011169433594 0.5990142822265625) translate(35.49982929229736 123.97462463378906) rotate(0) translate(-35.49982929229736 -123.97462463378906)">
+          <rect x="22" y="111" width="8" height="17" fill="#0000ff"/>
+          <g id="rightfeet">
+            <rect x="22" y="128" width="13" height="7" fill="#ff0000"/>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <g transform="translate(-16.978363037109375 -1.1086807250976562) translate(41.61361312866211 63.558258056640625) rotate(0) translate(-41.61361312866211 -63.558258056640625)">
+      <g transform="translate(-0.2760124206542969 1.1621551513671875) translate(41.76233673095703 63.571428298950195) rotate(0) translate(-41.76233673095703 -63.571428298950195)">
+        <g id="right_shoulder" transform="translate(-17.155710220336914 0.3710479736328125) translate(41.75877571105957 63.57078170776367) rotate(0) translate(-41.75877571105957 -63.57078170776367)">
+          <rect x="35" y="40" width="10" height="15" fill="#f0f000"/>
+          <g id="right_forearm">
+            <rect x="36" y="55" width="10" height="22" fill="#00f0f0"/>
+            <g id="righthand">
+              <rect x="39" y="77" width="8" height="10" fill="#0000ff"/>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+<g/><g/><g/><g/></svg>
