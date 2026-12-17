@@ -32,6 +32,7 @@
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Desfazer/Refazer do histórico do editor de código |
 | `Ctrl+S` | Exportar |
 | `Ctrl+Shift+F` | Formatar o código SVG |
+| `Ctrl+F` | Abrir localizar e substituir; `Enter`/`Shift+Enter` navega pelos resultados; use **Substituir** ou **Substituir tudo** para trocar texto |
 | `Ctrl+A` | Selecionar tudo |
 | `Tab` | Inserir espaços |
 | `Ctrl+X` | Se não houver seleção, recorta a linha atual; caso contrário, corte normal |

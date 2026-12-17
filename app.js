@@ -927,6 +927,12 @@ function formatSvgSource(source){
 }
 $("codeEditor").addEventListener("keydown",e=>{
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(mod&&!e.shiftKey&&key==="f"){
+   e.preventDefault();openCodeFind();return;
+ }
+ if(e.key==="Escape"&&!$("codeFindBar").hidden){
+   e.preventDefault();closeCodeFind();return;
+ }
  if(mod&&e.shiftKey&&key==="f"){
    e.preventDefault();
    try{
@@ -962,6 +968,63 @@ $("codeEditor").addEventListener("keydown",e=>{
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
  if(mod&&key==="a"){e.preventDefault();e.target.select();return;}
  if(e.key==="Tab"){e.preventDefault();const a=e.target.selectionStart,b=e.target.selectionEnd;e.target.setRangeText("  ",a,b,"end");e.target.dispatchEvent(new Event("input",{bubbles:true}));}
+});
+function openCodeFind(){
+ const editor=$("codeEditor"),find=$("codeFindInput"),selection=editor.value.slice(editor.selectionStart,editor.selectionEnd);
+ $("codeFindBar").hidden=false;
+ if(selection&&!/[\r\n]/.test(selection))find.value=selection;
+ find.focus();find.select();
+ findCodeMatch(1,false);
+}
+function closeCodeFind(){
+ $("codeFindBar").hidden=true;$("codeEditor").focus();
+}
+function findCodeMatch(direction=1,focusEditor=true){
+ const editor=$("codeEditor"),query=$("codeFindInput").value,status=$("codeFindStatus"),text=editor.value;
+ if(!query){status.textContent="";return false}
+ const start=direction>0?editor.selectionEnd:editor.selectionStart;
+ let index=direction>0?text.indexOf(query,start):text.lastIndexOf(query,start-1);
+ if(index<0)index=direction>0?text.indexOf(query):text.lastIndexOf(query);
+ if(index<0){status.textContent="Não encontrado";return false}
+ const matches=[];let match=text.indexOf(query);
+ while(match>=0){matches.push(match);match=text.indexOf(query,match+query.length)}
+ if(focusEditor)editor.focus();
+ editor.setSelectionRange(index,index+query.length);
+ status.textContent=`${matches.indexOf(index)+1} / ${matches.length}`;
+ return true;
+}
+function replaceCodeMatch(){
+ const editor=$("codeEditor"),query=$("codeFindInput").value;
+ if(!query){$("codeFindStatus").textContent="Informe o texto para localizar";return}
+ if(editor.value.slice(editor.selectionStart,editor.selectionEnd)!==query&&!findCodeMatch(1))return;
+ const start=editor.selectionStart,replacement=$("codeReplaceInput").value;
+ editor.setRangeText(replacement,start,editor.selectionEnd,"end");
+ editor.dispatchEvent(new Event("input",{bubbles:true}));
+ findCodeMatch(1);
+}
+function replaceAllCodeMatches(){
+ const editor=$("codeEditor"),query=$("codeFindInput").value,status=$("codeFindStatus");
+ if(!query){status.textContent="Informe o texto para localizar";return}
+ const matches=editor.value.split(query).length-1;
+ if(!matches){status.textContent="Não encontrado";return}
+ const start=editor.selectionStart,newValue=editor.value.split(query).join($("codeReplaceInput").value);
+ editor.value=newValue;editor.setSelectionRange(Math.min(start,newValue.length),Math.min(start,newValue.length));
+ editor.dispatchEvent(new Event("input",{bubbles:true}));
+ status.textContent=`${matches} ocorrência(s) substituída(s)`;
+}
+$("codeFindNext").onclick=()=>findCodeMatch(1);
+$("codeFindPrevious").onclick=()=>findCodeMatch(-1);
+$("codeReplace").onclick=replaceCodeMatch;
+$("codeReplaceAll").onclick=replaceAllCodeMatches;
+$("codeFindClose").onclick=closeCodeFind;
+$("codeFindInput").addEventListener("input",()=>findCodeMatch(1,false));
+$("codeFindInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter"){e.preventDefault();findCodeMatch(e.shiftKey?-1:1)}
+ else if(e.key==="Escape"){e.preventDefault();closeCodeFind()}
+});
+$("codeReplaceInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter"){e.preventDefault();replaceCodeMatch()}
+ else if(e.key==="Escape"){e.preventDefault();closeCodeFind()}
 });
 
 function nudgeSelection(dx,dy){

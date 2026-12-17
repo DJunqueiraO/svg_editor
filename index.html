@@ -135,6 +135,16 @@
     <div class="code-toolbar">
       <span>SVG source</span><span id="codeStatus" class="code-status">Edição em tempo real como no VS Code.</span>
     </div>
+    <div id="codeFindBar" class="code-find-bar" hidden>
+      <input id="codeFindInput" type="search" placeholder="Localizar" aria-label="Localizar no código">
+      <button id="codeFindPrevious" type="button" title="Localizar anterior">↑</button>
+      <button id="codeFindNext" type="button" title="Localizar próximo">↓</button>
+      <input id="codeReplaceInput" type="text" placeholder="Substituir" aria-label="Substituir por">
+      <button id="codeReplace" type="button">Substituir</button>
+      <button id="codeReplaceAll" type="button">Substituir tudo</button>
+      <span id="codeFindStatus" role="status"></span>
+      <button id="codeFindClose" type="button" aria-label="Fechar localizar e substituir" title="Fechar">×</button>
+    </div>
     <div class="code-editor-wrap">
       <pre id="codeHighlight" aria-hidden="true"></pre>
       <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Código SVG" placeholder="Carregue um SVG ou cole o código aqui..."></textarea>
