@@ -912,6 +912,34 @@ function formatSvgSource(source){
    throw new Error("SVG inválido: o documento precisa ter um elemento raiz <svg>.");
  }
  const serializer=new XMLSerializer();
+ function cleanGroups(element,inheritedNamespace=""){
+   const declaredNamespace=element.getAttribute("xmlns");
+   if(element!==root&&declaredNamespace===inheritedNamespace)element.removeAttribute("xmlns");
+   const namespace=declaredNamespace||inheritedNamespace;
+   [...element.children].forEach(child=>cleanGroups(child,namespace));
+   if(element.localName!=="g"||!element.parentNode)return;
+   const children=[...element.children];
+   const hasOtherContent=[...element.childNodes].some(node=>
+     node.nodeType!==Node.ELEMENT_NODE&&
+     !(node.nodeType===Node.TEXT_NODE&&!(node.nodeValue||"").trim())
+   );
+   if(hasOtherContent)return;
+   const attributes=[...element.attributes].filter(attr=>attr.name!=="xmlns");
+   if(!children.length&&!attributes.length){
+     element.remove();
+     return;
+   }
+   if(children.length!==1)return;
+   const child=children[0];
+   if(!attributes.length){
+     element.replaceWith(child);
+   }else if(attributes.length===1&&attributes[0].name==="transform"&&
+             child.localName==="g"&&!child.hasAttribute("transform")){
+     child.setAttribute("transform",attributes[0].value);
+     element.replaceWith(child);
+   }
+ }
+ cleanGroups(root);
  function formatNode(node,depth){
    const indent="  ".repeat(depth);
    if(node.nodeType!==Node.ELEMENT_NODE)return indent+serializer.serializeToString(node);
