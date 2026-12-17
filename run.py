@@ -2,7 +2,11 @@
 """Abre o editor SVG em janela nativa com backend GTK."""
 import base64
 import binascii
+import json
+import logging
+import os
 from pathlib import Path
+import sys
 
 import webview
 
@@ -15,7 +19,54 @@ class EditorApi:
 
     def __init__(self):
         self.window = None
-        self.last_saved_directory = None
+        self.last_directories = {"load": None, "import": None, "save": None}
+        self.settings_file = self._settings_file()
+        self._load_settings()
+
+    @staticmethod
+    def _settings_file():
+        if sys.platform == "win32":
+            base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+        elif sys.platform == "darwin":
+            base = Path.home() / "Library" / "Application Support"
+        else:
+            base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        return base / "svg_editor" / "settings.json"
+
+    def _load_settings(self):
+        try:
+            settings = json.loads(self.settings_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError) as exc:
+            logging.warning("Não foi possível carregar as preferências de pastas: %s", exc)
+            return
+
+        if not isinstance(settings, dict):
+            logging.warning("Preferências de pastas inválidas em %s.", self.settings_file)
+            return
+        for purpose in self.last_directories:
+            directory = settings.get(purpose)
+            if isinstance(directory, str) and Path(directory).expanduser().is_dir():
+                self.last_directories[purpose] = Path(directory).expanduser()
+
+    def _save_settings(self):
+        try:
+            self.settings_file.parent.mkdir(parents=True, exist_ok=True)
+            settings = {
+                purpose: str(directory) if directory else None
+                for purpose, directory in self.last_directories.items()
+            }
+            self.settings_file.write_text(
+                json.dumps(settings, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            logging.warning("Não foi possível salvar as preferências de pastas: %s", exc)
+
+    def _remember_directory(self, purpose, directory):
+        self.last_directories[purpose] = Path(directory)
+        self._save_settings()
 
     def ping(self):
         # Permite ao front-end confirmar que a ponte está viva.
@@ -62,6 +113,44 @@ class EditorApi:
         except (OSError, TypeError, ValueError, RuntimeError) as exc:
             return {"error": f"Falha ao vetorizar a imagem: {exc}"}
 
+    def open_files(self, purpose="load"):
+        """Abre um seletor nativo e retorna os arquivos escolhidos ao front-end."""
+        if purpose not in {"load", "import"}:
+            return {"error": "Tipo de abertura de arquivo inválido."}
+
+        dialog_options = {
+            "allow_multiple": purpose == "import",
+            "file_types": (
+                "SVG ou imagem (*.svg;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff)",
+            ),
+        }
+        directory = self.last_directories[purpose]
+        if directory and directory.is_dir():
+            dialog_options["directory"] = str(directory)
+        files = self.window.create_file_dialog(webview.FileDialog.OPEN, **dialog_options)
+        if not files:
+            return {"cancelled": True}
+
+        paths = [files] if isinstance(files, (str, Path)) else list(files)
+        if purpose == "load":
+            paths = paths[:1]
+        if not paths:
+            return {"cancelled": True}
+
+        selected = [Path(path) for path in paths]
+        self._remember_directory(purpose, selected[0].parent)
+        try:
+            entries = [
+                {
+                    "name": path.name,
+                    "data": base64.b64encode(path.read_bytes()).decode("ascii"),
+                }
+                for path in selected
+            ]
+        except OSError as exc:
+            return {"error": f"Não foi possível ler o arquivo selecionado: {exc}"}
+        return {"files": entries}
+
     def save_svg(self, content="", suggested_name=DEFAULT_NAME):
         """Grava o SVG no caminho escolhido no diálogo nativo de salvamento."""
         name = suggested_name or DEFAULT_NAME
@@ -74,20 +163,21 @@ class EditorApi:
             "save_filename": name,
             "file_types": ("Imagem SVG (*.svg)",),
         }
-        if self.last_saved_directory:
-            dialog_options["directory"] = str(self.last_saved_directory)
+        directory = self.last_directories["save"]
+        if directory and directory.is_dir():
+            dialog_options["directory"] = str(directory)
         files = self.window.create_file_dialog(webview.FileDialog.SAVE, **dialog_options)
         if not files:
             return {"saved": False, "cancelled": True}
 
         chosen = files[0] if isinstance(files, (list, tuple)) else files
         path = Path(chosen)
+        self._remember_directory("save", path.parent)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
         except OSError as exc:
             return {"saved": False, "error": str(exc)}
-        self.last_saved_directory = path.parent
         return {"saved": True, "path": str(path)}
 
 

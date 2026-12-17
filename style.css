@@ -19,6 +19,8 @@ header{gap:10px}
 .view-tabs .tab{min-width:76px;background:transparent;border-color:transparent;color:#aeb6c4}
 .view-tabs .tab.active{background:#194b6b;border-color:#398bc2;color:#fff}
 header strong{margin-right:8px}
+.file-actions{display:flex;align-items:center;gap:8px}
+.file-actions>button{height:36px;min-width:88px;margin:0;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap}
 .view-panel{min-width:0;min-height:0}
 #visualView{display:grid;grid-template-columns:260px 1fr;height:100%}
 #visualView[hidden],#codeView[hidden]{display:none}

@@ -383,7 +383,33 @@ async function handleSelectedFile(e,importOnly){
  }
 }
 $("file").onchange=e=>handleSelectedFile(e,false);
-$("import").onclick=()=>$("importFile").click();
+function nativeFileFromEntry(entry){
+ const binary=atob(entry.data),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ const extension=entry.name.split(".").pop().toLowerCase();
+ const types={svg:"image/svg+xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",bmp:"image/bmp",tif:"image/tiff",tiff:"image/tiff"};
+ return new File([bytes],entry.name,{type:types[extension]||"application/octet-stream"});
+}
+async function openSelectedFiles(importOnly){
+ const api=window.pywebview?.api;
+ if(typeof api?.open_files!=="function"){
+   $(importOnly?"importFile":"file").click();
+   return;
+ }
+ try{
+   const result=await api.open_files(importOnly?"import":"load");
+   if(result?.cancelled)return;
+   if(result?.error)throw new Error(result.error);
+   const files=(result?.files||[]).map(nativeFileFromEntry);
+   if(files.length)await handleSelectedFile({target:{files,value:""}},importOnly);
+ }catch(error){
+   const message=error?.message||String(error);
+   $("codeStatus").textContent="Falha ao abrir o seletor de arquivos.";
+   alert(message);
+ }
+}
+$("load").onclick=()=>openSelectedFiles(false);
+$("import").onclick=()=>openSelectedFiles(true);
 $("importFile").onchange=e=>handleSelectedFile(e,true);
 $("canvas").addEventListener("pointerdown",e=>{
  if(!svg)return;
