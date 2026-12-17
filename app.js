@@ -1,11 +1,33 @@
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 let svg=null, selected=[], mode="move", drag=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
+let svgAnimationsStopped=false;
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
 function labelFor(el,i){return el.id||el.getAttribute("inkscape:label")||el.getAttribute("aria-label")||`${el.tagName.toLowerCase()} ${i+1}`}
 function wrappers(){return svg?[...svg.querySelectorAll(":scope [data-editor-wrapper]")]:[]}
 function wrapperOf(el){return el?.closest?.("[data-editor-wrapper]")||null}
+function updateAnimationStopButton(){
+ const button=$("stopAnimations");
+ button.classList.toggle("is-enabled",!svgAnimationsStopped);
+ button.classList.toggle("is-paused",svgAnimationsStopped);
+ button.setAttribute("aria-pressed",String(!svgAnimationsStopped));
+ button.title=svgAnimationsStopped?"Animations paused; click to resume":"Animations enabled; click to pause";
+}
+function applySvgAnimationStopState(root=svg){
+ if(!root)return;
+ if(svgAnimationsStopped)root.setAttribute("data-editor-stop-animations","");
+ else root.removeAttribute("data-editor-stop-animations");
+ if(svgAnimationsStopped&&typeof root.pauseAnimations==="function")root.pauseAnimations();
+ else if(!svgAnimationsStopped&&typeof root.unpauseAnimations==="function")root.unpauseAnimations();
+}
+function toggleSvgAnimations(){
+ svgAnimationsStopped=!svgAnimationsStopped;
+ applySvgAnimationStopState();
+ updateAnimationStopButton();
+}
+$("stopAnimations").addEventListener("click",toggleSvgAnimations);
+updateAnimationStopButton();
 
-/* ===== Moldura do viewBox: dimensões visíveis e arrastáveis ===== */
+/* ===== Resizable viewBox frame ===== */
 function round2(n){return Math.round(n*100)/100}
 function viewBoxOf(){
  if(!svg)return null;
@@ -113,15 +135,38 @@ function syncDimInputs(force){
  el.addEventListener("change",saveHistory);
 });
 
-function loadSvg(source){
+function loadSvg(source,{preserveViewport=false}={}){
+ if(previewTimer){clearTimeout(previewTimer);previewTimer=null}
+ const currentHost=svg?.parentElement||$("canvas");
+ const viewport=preserveViewport?{
+   zoom,panX,scrollTop:currentHost.scrollTop,scrollLeft:currentHost.scrollLeft
+ }:null;
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
- if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){alert("O arquivo não é um SVG válido.");return}
+ if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){alert("The file is not a valid SVG.");return}
  svg=document.importNode(doc.documentElement,true);svg.removeAttribute("width");svg.removeAttribute("height");
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
- $("canvas").replaceChildren(svg);selected=[];keyCounter=0;zoom=1;panX=0;applyZoom();
- const elements=[...svg.querySelectorAll(drawable)].filter(el=>{
+ $("canvas").replaceChildren(svg);
+ applySvgAnimationStopState(svg);
+ selected=[];keyCounter=0;
+ if(viewport){zoom=viewport.zoom;panX=viewport.panX}
+ else{zoom=1;panX=0}
+ applyZoom();
+ prepareDrawableElements(svg);
+ viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
+ buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyIndex=-1;saveHistory();
+ if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+ if(builderEnabled){
+   const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
+ }
+ if(viewport){
+   const host=builderEnabled?$("bldCanvas"):$("canvas");
+   host.scrollTop=viewport.scrollTop;host.scrollLeft=viewport.scrollLeft;
+ }
+}
+function prepareDrawableElements(root){
+ const elements=[...(root.matches?.(drawable)?[root]:[]),...root.querySelectorAll(drawable)].filter(el=>{
+   if(el.closest("[data-editor-wrapper]"))return false;
    if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return false;
-   // Grupos de transformação já exportados pelo editor não devem ganhar outro invólucro.
    if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return false;
    return true;
  });
@@ -130,8 +175,33 @@ function loadSvg(source){
    wrapper.setAttribute("data-editor-wrapper",key);el.parentNode.insertBefore(wrapper,el);wrapper.appendChild(el);
    el.setAttribute("data-editor-key",key);wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.label=labelFor(el,i);
  });
- viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
- buildTree();$("export").disabled=false;history=[];historyIndex=-1;saveHistory();if(codeEnabled&&!codeDirty)syncCodeFromVisual();$("canvas").focus();
+}
+function importGroupId(fileName){
+ const base=fileName.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"_");
+ let id=/^[A-Za-z_]/.test(base)?base:`import_${base||"file"}`;
+ const existing=new Set([...svg.querySelectorAll("[id]")].map(el=>el.id));
+ const root=id;let suffix=2;
+ while(existing.has(id))id=`${root}_${suffix++}`;
+ return id;
+}
+function importSvg(source,fileName){
+ if(!svg){alert("Load an SVG before importing.");return false}
+ const doc=new DOMParser().parseFromString(source,"image/svg+xml");
+ if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){
+   throw new Error("The file is not a valid SVG.");
+ }
+ svg.querySelectorAll("[data-editor-overlay]").forEach(node=>node.remove());
+ const group=document.createElementNS(NS,"g");
+ group.setAttribute("id",importGroupId(fileName));
+ [...doc.documentElement.childNodes].forEach(node=>group.appendChild(document.importNode(node,true)));
+ const wrapper=document.createElementNS(NS,"g"),key="part-"+(++keyCounter);
+ wrapper.setAttribute("data-editor-wrapper",key);
+ wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.label=group.id;
+ group.setAttribute("data-editor-key",key);wrapper.appendChild(group);svg.appendChild(wrapper);
+ selected=[];
+ buildTree();refreshViewBoxOverlay();syncDimInputs(true);saveHistory();
+ if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+ return true;
 }
 function directChildWrappers(node){
  return [...node.children].filter(x=>x.hasAttribute("data-editor-wrapper"));
@@ -152,18 +222,26 @@ function buildTree(){
    });
  }
  addBranch(svg,box);
- if(!box.children.length)box.innerHTML='<p class="muted">Nenhuma parte vetorial encontrada.</p>';
+ if(!box.children.length)box.innerHTML='<p class="muted">No drawable elements found.</p>';
  updateTreeSelection();
 }
 function updateTreeSelection(){
  document.querySelectorAll(".tree-row").forEach(row=>row.classList.toggle("selected",selected.some(el=>wrapperOf(el)?.getAttribute("data-editor-wrapper")===row.dataset.key)));
- $("selectedName").textContent=selected.length===0?"Nenhuma":selected.length===1?(wrapperOf(selected[0]).dataset.label||"Parte"):`${selected.length} partes selecionadas`;
+ $("selectedName").textContent=selected.length===0?"None":selected.length===1?(wrapperOf(selected[0]).dataset.label||"Part"):`${selected.length} parts selected`;
  if(selected.length===1){const w=wrapperOf(selected[0]);$("angle").value=+w.dataset.angle||0;$("angleOut").textContent=(w.dataset.angle||0)+"°"}
 }
 function select(el,add=false){
  if(!add)selected=[];
  const i=selected.indexOf(el);if(add&&i>=0)selected.splice(i,1);else if(i<0)selected.push(el);
  svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();
+}
+function preferredSelectionElement(target){
+ const hit=target.closest("[data-editor-key]");
+ if(!hit)return null;
+ for(let node=hit;node&&node!==svg;node=node.parentElement){
+   if(node!==hit&&node.localName==="g"&&node.hasAttribute("data-editor-key"))return node;
+ }
+ return hit;
 }
 function parentPoint(el,x,y){const parent=wrapperOf(el).parentElement,m=parent.getScreenCTM().inverse(),p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m)}
 function centerInParent(el){
@@ -177,14 +255,14 @@ function setMode(m){mode=m;$("moveMode").classList.toggle("active",m==="move");$
 function applyZoom(){
  if(!svg)return;
  // CSS transform permite deslocar a arte mesmo quando ela cabe inteira na viewport.
- // A matriz SVG (getScreenCTM) continua refletindo escala e deslocamento para ferramentas.
+ // The SVG matrix (getScreenCTM) continues to reflect scale and translation for tools.
  svg.style.zoom="1";
  svg.style.transformOrigin="center center";
  svg.style.transform=`translateX(${panX}px) scale(${zoom})`;
  refreshViewBoxOverlay();
 }
 function historySnapshot(){
- // A moldura do viewBox é artefato do editor: sai do instantâneo e volta em seguida.
+ // The viewBox frame is an editor artifact: omit it from the snapshot and restore it afterward.
  const overlay=[...svg.querySelectorAll("[data-editor-overlay]")];
  overlay.forEach(n=>n.remove());
  const snap=JSON.stringify({h:svg.innerHTML,v:svg.getAttribute("viewBox")||""});
@@ -195,6 +273,15 @@ function saveHistory(){if(!svg)return;const state=historySnapshot(); if(history[
 function restoreHistory(index){if(!svg||index<0||index>=history.length)return;historyIndex=index;const snap=JSON.parse(history[index]);svg.innerHTML=snap.h;if(snap.v)svg.setAttribute("viewBox",snap.v);else svg.removeAttribute("viewBox");selected=[];buildTree();refreshViewBoxOverlay();syncDimInputs(true);$("angle").value=0;$("angleOut").textContent="0°";if(codeEnabled&&!codeDirty)syncCodeFromVisual();}
 function undo(){restoreHistory(historyIndex-1)}function redo(){restoreHistory(historyIndex+1)}
 function topSelectedWrappers(){return selected.map(wrapperOf).filter((w,i,a)=>w&&!a.some(other=>other!==w&&other.contains(w)))}
+function deleteSelection(){
+ if(!svg||!selected.length)return false;
+ const items=topSelectedWrappers();
+ if(!items.length)return false;
+ items.forEach(wrapper=>wrapper.remove());
+ selected=[];
+ buildTree();updateTreeSelection();saveHistory();
+ return true;
+}
 
 function sortDocumentOrder(nodes){
  return [...nodes].sort((a,b)=>{if(a===b)return 0;return a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1});
@@ -239,9 +326,117 @@ $("moveMode").onclick=()=>setMode("move");$("rotateMode").onclick=()=>setMode("r
 $("left").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle-5);$("right").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle+5);
 $("zUp").onclick=()=>changeZOrder("up");$("zDown").onclick=()=>changeZOrder("down");$("zFront").onclick=()=>changeZOrder("front");$("zBack").onclick=()=>changeZOrder("back");
 $("reset").onclick=()=>{if(!selected.length)return;topSelectedWrappers().forEach(w=>{w.dataset.tx="0";w.dataset.ty="0";w.dataset.angle="0";renderTransform(w.firstElementChild)});saveHistory();updateTreeSelection()};
-$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{loadSvg(r.result);if(codeEnabled){syncCodeFromVisual();}};r.readAsText(f)};
+async function importSelectedFile(f){
+ const extension=f.name.split(".").pop().toLowerCase();
+ if(extension==="svg"||f.type==="image/svg+xml"){
+   return importSvg(await f.text(),f.name);
+ }
+ if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
+   throw new Error("Select an SVG or a PNG, JPEG, WebP, BMP, or TIFF image.");
+ }
+ if(!window.pywebview?.api||typeof window.pywebview.api.vectorize_image!=="function"){
+   throw new Error("Image-to-SVG conversion requires the desktop app. Launch it with ./executar.sh.");
+ }
+ const dataUrl=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=()=>reject(reader.error||new Error("Failed to read the selected file."));
+   reader.readAsDataURL(f);
+ });
+ const imageData=String(dataUrl).split(",")[1];
+ if(!imageData)throw new Error("Could not read the selected image data.");
+ const result=await window.pywebview.api.vectorize_image(imageData,f.name);
+ if(!result?.svg)throw new Error(result?.error||"The converter did not return an SVG.");
+ return importSvg(result.svg,f.name);
+}
+async function handleSelectedFile(e,importOnly){
+ const files=[...e.target.files];if(!files.length)return;
+ try{
+   if(importOnly){
+     if(!svg){alert("Load an SVG before importing.");return}
+     if(codeEnabled&&codeDirty&&!applyCode())return;
+     let imported=0;const failures=[];
+     for(const file of files){
+       try{
+         if(await importSelectedFile(file))imported++;
+       }catch(error){
+         failures.push(`${file.name}: ${error?.message||String(error)}`);
+       }
+     }
+     if(imported)$("codeStatus").textContent=`${imported} file(s) imported into the current SVG.`;
+     if(failures.length)alert("Could not import:\n"+failures.join("\n"));
+     return;
+   }
+   const f=files[0];
+   const extension=f.name.split(".").pop().toLowerCase();
+   if(extension==="svg"||f.type==="image/svg+xml"){
+     const source=await f.text();
+     loadSvg(source);
+     if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+     return;
+   }
+   if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
+     alert("Select an SVG or a PNG, JPEG, WebP, BMP, or TIFF image.");
+     return;
+   }
+   if(!window.pywebview?.api||typeof window.pywebview.api.vectorize_image!=="function"){
+     alert("Image-to-SVG conversion requires the desktop app. Launch it with ./executar.sh.");
+     return;
+   }
+   $("codeStatus").textContent="Vectorizing image...";
+   const dataUrl=await new Promise((resolve,reject)=>{
+     const reader=new FileReader();
+     reader.onload=()=>resolve(reader.result);
+     reader.onerror=()=>reject(reader.error||new Error("Failed to read the selected file."));
+     reader.readAsDataURL(f);
+   });
+   const imageData=String(dataUrl).split(",")[1];
+   if(!imageData)throw new Error("Could not read the selected image data.");
+   const result=await window.pywebview.api.vectorize_image(imageData,f.name);
+   if(!result?.svg)throw new Error(result?.error||"The converter did not return an SVG.");
+   loadSvg(result.svg);
+   if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+   $("codeStatus").textContent="Image converted to vector SVG.";
+ }catch(error){
+   const message=error?.message||String(error);
+   $("codeStatus").textContent="Failed to load or vectorize the image.";
+   alert(message);
+ }finally{
+   e.target.value="";
+ }
+}
+$("file").onchange=e=>handleSelectedFile(e,false);
+function nativeFileFromEntry(entry){
+ const binary=atob(entry.data),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ const extension=entry.name.split(".").pop().toLowerCase();
+ const types={svg:"image/svg+xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",bmp:"image/bmp",tif:"image/tiff",tiff:"image/tiff"};
+ return new File([bytes],entry.name,{type:types[extension]||"application/octet-stream"});
+}
+async function openSelectedFiles(importOnly){
+ const api=window.pywebview?.api;
+ if(typeof api?.open_files!=="function"){
+   $(importOnly?"importFile":"file").click();
+   return;
+ }
+ try{
+   const result=await api.open_files(importOnly?"import":"load");
+   if(result?.cancelled)return;
+   if(result?.error)throw new Error(result.error);
+   const files=(result?.files||[]).map(nativeFileFromEntry);
+   if(files.length)await handleSelectedFile({target:{files,value:""}},importOnly);
+ }catch(error){
+   const message=error?.message||String(error);
+   $("codeStatus").textContent="Failed to open the file picker.";
+   alert(message);
+ }
+}
+$("load").onclick=()=>openSelectedFiles(false);
+$("import").onclick=()=>openSelectedFiles(true);
+$("importFile").onchange=e=>handleSelectedFile(e,true);
 $("canvas").addEventListener("pointerdown",e=>{
- if(!svg)return;const el=e.target.closest("[data-editor-key]");if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
+ if(!svg)return;
+ const el=preferredSelectionElement(e.target);if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
  const targets=topSelectedWrappers().map(w=>w.firstElementChild).filter(Boolean);if(!targets.includes(el)&&targets.length===1)targets[0]&&select(targets[0]);
  const p=parentPoint(el,e.clientX,e.clientY),w=wrapperOf(el),c=centerInParent(el);
  drag={els:targets.length?targets:[el],start:p,items:targets.map(item=>{const ww=wrapperOf(item),cc=centerInParent(item);return{el:item,tx:+ww.dataset.tx,ty:+ww.dataset.ty,angle:+ww.dataset.angle,center:{x:cc.x+(+ww.dataset.tx),y:cc.y+(+ww.dataset.ty)}}}),angle:+w.dataset.angle,startAngle:Math.atan2(p.y-(c.y+(+w.dataset.ty)),p.x-(c.x+(+w.dataset.tx)))*180/Math.PI};
@@ -252,13 +447,13 @@ $("canvas").addEventListener("pointermove",e=>{
  if(mode==="move"){drag.items.forEach(it=>{const w=wrapperOf(it.el);w.dataset.tx=String(it.tx+p.x-drag.start.x);w.dataset.ty=String(it.ty+p.y-drag.start.y);renderTransform(it.el)})}
  else if(drag.items.length===1){const it=drag.items[0],c=it.center,now=Math.atan2(p.y-c.y,p.x-c.x)*180/Math.PI;const w=wrapperOf(it.el);w.dataset.angle=String(it.angle+now-drag.startAngle);renderTransform(it.el)}
 });
-$("canvas").addEventListener("pointerup",()=>{if(drag)saveHistory();drag=null});$("canvas").addEventListener("pointercancel",()=>{if(drag)saveHistory();drag=null});
-$("canvas").addEventListener("wheel",e=>{
+$("canvas").addEventListener("pointerup",()=>{
+ if(drag)saveHistory();drag=null;
+});
+$("canvas").addEventListener("pointercancel",()=>{if(drag)saveHistory();drag=null;});
+function handleCanvasWheel(e,canvas){
  if(!svg)return;
  e.preventDefault();
- const canvas=$("canvas");
- // Ctrl + roda: zoom; Shift + roda: deslocamento horizontal da arte;
- // roda sem modificadores: rolagem vertical tradicional da viewport.
  if(e.ctrlKey){
    const delta=e.deltaY||e.deltaX;
    const factor=Math.exp(-delta*0.002);
@@ -271,27 +466,165 @@ $("canvas").addEventListener("wheel",e=>{
  }else{
    canvas.scrollTop+=e.deltaY;
  }
-},{passive:false});
+}
+$("canvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("canvas")),{passive:false});
+$("bldCanvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("bldCanvas")),{passive:false});
+
+function pathCutterScreenPoint(path, length){
+  const p=path.getPointAtLength(length), m=path.getScreenCTM();
+  const q=svg.createSVGPoint(); q.x=p.x; q.y=p.y;
+  const s=q.matrixTransform(m);
+  return {x:s.x,y:s.y,local:p};
+}
+function pointSegmentDistance(px,py,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;
+  const t=den?Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/den)):0;
+  return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+}
+function pointInStroke(sx, sy, stroke, radius){
+  for(let j=1;j<stroke.length;j++){
+    if(pathCutterShape==="circle"&&pointSegmentDistance(sx,sy,stroke[j-1],stroke[j])<=radius) return true;
+    if(pathCutterShape==="square"&&segmentIntersectsBrushSquare(stroke[j-1],stroke[j],sx,sy,radius)) return true;
+  }
+  return false;
+}
+function segmentIntersectsBrushSquare(a,b,x,y,radius){
+  const dx=b.x-a.x,dy=b.y-a.y;
+  let tMin=0,tMax=1;
+  for(const [p,q] of [[-dx,a.x-(x-radius)],[dx,(x+radius)-a.x],[-dy,a.y-(y-radius)],[dy,(y+radius)-a.y]]){
+    if(p===0){if(q<0)return false;continue;}
+    const t=q/p;
+    if(p<0)tMin=Math.max(tMin,t);else tMax=Math.min(tMax,t);
+    if(tMin>tMax)return false;
+  }
+  return true;
+}
+
+function cutPathElement(path, stroke, radius){
+  const d=path.getAttribute("d")||"";
+  if(!d.trim()) return {changed:false, skipped:true};
+  let total;
+  try{total=path.getTotalLength()}catch(_){return {changed:false,skipped:true}}
+  if(!isFinite(total)||total<0.5)return {changed:false,skipped:true};
+
+  const matrix=path.getScreenCTM(); if(!matrix)return {changed:false,skipped:true};
+  const scale=Math.max(0.01,Math.hypot(matrix.a,matrix.b));
+
+  const step=Math.max(0.1,Math.min(1.5,0.8/scale));
+  const count=Math.max(4,Math.ceil(total/step));
+  const runs=[];
+  let run=[];
+  for(let i=0;i<=count;i++){
+    const length=total*i/count;
+    const screen=pathCutterScreenPoint(path,length);
+    if(pointInStroke(screen.x,screen.y,stroke,radius)){
+      if(run.length){runs.push(run);run=[];}
+    }else{
+      run.push(screen.local);
+    }
+  }
+  if(run.length)runs.push(run);
+  if(runs.length===1 && runs[0].length===count+1)return {changed:false,skipped:false};
+  if(!runs.length){
+    path.remove();
+    return {changed:true,skipped:false};
+  }
+
+  const fmt=n=>String(Math.round(n*1000)/1000);
+  const parts=runs.map(points=>{
+    const first=points[0];
+    return `M ${fmt(first.x)} ${fmt(first.y)}${points.slice(1).map(p=>` L ${fmt(p.x)} ${fmt(p.y)}`).join("")}`;
+  });
+  const nextD=parts.join(" ");
+  path.setAttribute("d",nextD);
+  return {changed:true,skipped:false};
+}
+function finishPathCutter(){
+  if(!pathCutterStroke)return;
+  const stroke=pathCutterStroke.points;
+  pathCutterStroke=null;
+  if(stroke.length<2)return;
+  const radius=Number($("pathCutterRadius")?.value||8);
+  const candidates=[...svg.querySelectorAll("path")].filter(p=>
+    !p.closest("defs,clipPath,mask,marker,pattern,symbol") &&
+    !p.hasAttribute("data-editor-overlay") &&
+    !p.closest("[data-editor-overlay]")
+  );
+  let changed=0;
+  for(const path of candidates){
+    if(!path.isConnected)continue;
+    const result=cutPathElement(path,stroke,radius);
+    if(result.changed)changed++;
+  }
+  if(changed){
+    selected=selected.filter(el=>el.isConnected);
+    saveHistory(); buildTree();
+    if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+  }
+  const st=$("bldStatus");
+  if(st)st.textContent=changed
+    ? `Path Cutter: points removed from ${changed} path(s).`
+    : "Path Cutter: no points were removed in this area.";
+}
+$("bldCanvas").addEventListener("pointerdown",e=>{
+ if(!svg||!builderEnabled||!pathCutterOn)return;
+ e.preventDefault();e.stopPropagation();
+ pathCutterStroke={points:[{x:e.clientX,y:e.clientY}]};
+ try{$("bldCanvas").setPointerCapture(e.pointerId)}catch(_){}
+});
+$("bldCanvas").addEventListener("pointermove",e=>{
+ if(pathCutterStroke){
+   const pts=pathCutterStroke.points, last=pts[pts.length-1];
+   if(Math.hypot(e.clientX-last.x,e.clientY-last.y)>=1.5)pts.push({x:e.clientX,y:e.clientY});
+ }
+ if(pathCutterOn && _pcCursor){
+   const preview = document.querySelector('.builder-preview');
+   if(preview){
+     const rect = preview.getBoundingClientRect();
+     const x = e.clientX - rect.left, y = e.clientY - rect.top;
+     const r = Number($('pathCutterRadius')?.value||8);
+     _pcCursor.style.left = x + 'px';
+     _pcCursor.style.top = y + 'px';
+     _pcCursor.style.width = (r*2) + 'px';
+     _pcCursor.style.height = (r*2) + 'px';
+     _pcCursor.hidden = false;
+   }
+ }
+});
+$("bldCanvas").addEventListener("pointerup",e=>{
+ if(!pathCutterStroke)return;
+ const pts=pathCutterStroke.points;
+ if(pts.length===1)pts.push({x:e.clientX,y:e.clientY});
+ finishPathCutter();
+});
+$("bldCanvas").addEventListener("pointercancel",()=>{pathCutterStroke=null;});
 $("expandAll").onclick=()=>document.querySelectorAll(".tree-children").forEach(x=>{x.hidden=false;x.previousElementSibling.querySelector(".tree-toggle").textContent="▾"});
 $("collapseAll").onclick=()=>document.querySelectorAll(".tree-children").forEach(x=>{x.hidden=true;x.previousElementSibling.querySelector(".tree-toggle").textContent="▸"});
 document.addEventListener("keydown",e=>{
- if(!svg)return;const tag=document.activeElement?.tagName?.toLowerCase();if(["input","textarea"].includes(tag))return;
- const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(!svg)return;
+ const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase(),target=e.target;
+ if(target===$("codeEditor"))return;
+ const tag=target?.tagName?.toLowerCase();
+ const builderControl=builderEnabled&&!!target?.closest?.("#builderView");
+ if((["input","textarea"].includes(tag)||target?.isContentEditable)&&
+    !(builderControl&&mod&&["a","c","v","y","z"].includes(key)))return;
  if(mod&&key==="c"){e.preventDefault();copySelection()}
  else if(mod&&key==="v"){e.preventDefault();pasteSelection()}
  else if(mod&&key==="y"){e.preventDefault();redo()}
- else if(mod&&key==="z"){e.preventDefault();undo()}
+ else if(mod&&key==="z"){e.preventDefault();e.shiftKey?redo():undo()}
  else if(mod&&key==="a"){e.preventDefault();selected=[...svg.querySelectorAll("[data-editor-key]")];updateTreeSelection();selected.forEach(x=>x.classList.add("editor-selected"))}
+ else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
  else if(e.key==="Escape"){selected=[];svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));updateTreeSelection()}
 });
 function serializeSvg(){
  if(!svg)return "";
  const clone=svg.cloneNode(true);
+ clone.removeAttribute("data-editor-stop-animations");
  clone.querySelectorAll("[data-editor-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
    const child=w.firstElementChild;
-   // Sem transformação, o invólucro é redundante e pode ser removido.
-   // Com transformação, o <g> precisa permanecer para preservar o resultado visual.
+   // Without a transform, the wrapper is redundant and can be removed.
+   // With a transform, the <g> must remain to preserve the rendered result.
    if(child&&!w.hasAttribute("transform"))w.replaceWith(child);
    else {
      w.removeAttribute("data-editor-wrapper");
@@ -306,43 +639,43 @@ function serializeSvg(){
 }
 async function exportSvg(){
  if(!svg)return;
- const data=serializeSvg(),name="personagem_editado.svg",status=$("codeStatus");
+ const data=serializeSvg(),name="edited_artwork.svg",status=$("codeStatus");
  const say=t=>{if(status)status.textContent=t};
- // Janela nativa do app (pywebview/GTK): o Python abre o diálogo "Salvar como".
+ // Native app window (pywebview/GTK): Python opens the Save As dialog.
  try{
    if(window.pywebview&&window.pywebview.api&&typeof window.pywebview.api.save_svg==="function"){
      const res=await window.pywebview.api.save_svg(data,name)||{};
-     if(res.saved){say("Salvo em "+res.path);return}
-     if(res.cancelled){say("Salvamento cancelado.");return}
-     if(res.error){say("Falha ao salvar: "+res.error);return}
+     if(res.saved){say("Saved to "+res.path);return}
+     if(res.cancelled){say("Save cancelled.");return}
+     if(res.error){say("Failed to save: "+res.error);return}
    }
- }catch(err){/* ponte indisponível: segue para os caminhos do navegador */}
- // Navegadores com File System Access: diálogo nativo "Salvar como".
+ }catch(err){/* bridge unavailable: continue with browser-based options */}
+ // Browsers with File System Access: native Save As dialog.
  if(typeof window.showSaveFilePicker==="function"){
    try{
      const handle=await window.showSaveFilePicker({
        suggestedName:name,
-       types:[{description:"Imagem SVG",accept:{"image/svg+xml":[".svg"]}}]
+       types:[{description:"SVG image",accept:{"image/svg+xml":[".svg"]}}]
      });
      const stream=await handle.createWritable();
      await stream.write(new Blob([data],{type:"image/svg+xml"}));
      await stream.close();
-     say("Arquivo salvo pelo diálogo de salvamento.");
+     say("File saved using the save dialog.");
      return;
    }catch(err){
-     if(err&&err.name==="AbortError"){say("Salvamento cancelado.");return}
+     if(err&&err.name==="AbortError"){say("Save cancelled.");return}
    }
  }
- // Último recurso: download clássico com nome sugerido.
+ // Last resort: standard download with a suggested filename.
  const blob=new Blob([data],{type:"image/svg+xml"});
  const url=URL.createObjectURL(blob),a=document.createElement("a");
  a.href=url;a.download=name;a.rel="noopener";document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
- say("Download iniciado como "+name+".");
+ say("Download started as "+name+".");
 }
 $("export").onclick=exportSvg;
 
-/* ===== Realce de sintaxe do painel Code (SVG + CSS embutido) ===== */
+/* ===== Code panel syntax highlighting (SVG + embedded CSS) ===== */
 function escapeHtml(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"})[c])}
 function hlSpan(cls,text){return '<span class="'+cls+'">'+escapeHtml(text)+'</span>'}
 const SVG_HL_RE=/(<!--[\s\S]*?-->)|(<!\[CDATA\[[\s\S]*?\]\]>)|(<![^>]*>)|(<\?[\s\S]*?\?>)|(<style\b[^>]*>[\s\S]*?<\/style\s*>)|(<\/?[A-Za-z][^<>]*\/?>)/g;
@@ -516,7 +849,8 @@ $("codeEditor").addEventListener("scroll",()=>{
 });
 
 
-let visualEnabled=true,codeEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
+let visualEnabled=true,codeEnabled=false,builderEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
+let pathCutterOn=false, pathCutterStroke=null, pathCutterShape="circle";
 let codeUndoStack=[],codeRedoStack=[],lastCodeSnapshot="",restoringCodeHistory=false;
 function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];lastCodeSnapshot=value;}
 function recordCodeEdit(){
@@ -536,71 +870,246 @@ function restoreCodeEdit(direction){
 function updateViewLayout(focusCode=false){
  const main=document.querySelector("main");
  $("visualView").hidden=!visualEnabled;$("codeView").hidden=!codeEnabled;
+ const bv=$("builderView");if(bv)bv.hidden=!builderEnabled;
  $("visualTab").classList.toggle("active",visualEnabled);$("codeTab").classList.toggle("active",codeEnabled);
+ const bt=$("builderTab");if(bt)bt.classList.toggle("active",builderEnabled);
  $("visualTab").setAttribute("aria-pressed",String(visualEnabled));$("codeTab").setAttribute("aria-pressed",String(codeEnabled));
- main.classList.toggle("split-view",visualEnabled&&codeEnabled);main.classList.toggle("single-view",visualEnabled!==codeEnabled);
+ if(bt)bt.setAttribute("aria-pressed",String(builderEnabled));
+ const hasLeft = visualEnabled||builderEnabled;
+ main.classList.toggle("split-view",hasLeft&&codeEnabled);main.classList.toggle("single-view",!(hasLeft&&codeEnabled));
+ main.classList.toggle("split-builder-code",builderEnabled&&codeEnabled);
  if(focusCode&&codeEnabled)$("codeEditor").focus();
 }
 function syncCodeFromVisual(){
  if(!svg)return;
  const value=serializeSvg(),editor=$("codeEditor");
  if(editor.value!==value){editor.value=value;resetCodeHistory(value);}
- $("codeStatus").textContent="Código SVG sincronizado com o visual.";$("codeError").textContent="";codeDirty=false;
+ $("codeStatus").textContent="SVG code synchronized with the visual editor.";$("codeError").textContent="";codeDirty=false;
  scheduleCodeHighlight();
 }
 function setView(view){
- const enabling=view==="visual"? !visualEnabled : !codeEnabled;
- if(!enabling){
-   // Não permitir que os dois painéis sejam desligados ao mesmo tempo.
-   if(view==="visual"&&!codeEnabled||view==="code"&&!visualEnabled)return;
-   if(view==="visual"&&codeEnabled&&codeDirty&&!applyCode())return;
-   if(view==="code"&&visualEnabled&&codeDirty&&!applyCode())return;
-   if(view==="visual")visualEnabled=false;else codeEnabled=false;
- }else{
-   if(view==="visual")visualEnabled=true;else{
-     codeEnabled=true;
-     if(!codeDirty)syncCodeFromVisual();
+ if(view==="visual"){
+   const enabling=!visualEnabled;
+   if(!enabling){
+     if(!codeEnabled) return;
+     visualEnabled=false;
+   } else {
+     visualEnabled=true; builderEnabled=false;
+     if(svg){ $("bldCanvas")?.replaceChildren(); $("canvas")?.replaceChildren(svg); }
+     if(codeEnabled && !codeDirty) syncCodeFromVisual();
    }
+   updateViewLayout(false);
+   if(visualEnabled) $("canvas")?.focus();
+   return;
  }
- updateViewLayout(view==="code"&&codeEnabled&&!(visualEnabled&&codeEnabled));
- if(visualEnabled&&view==="visual"&&!(visualEnabled&&codeEnabled))$("canvas").focus();
+ if(view==="builder"){
+   const enabling=!builderEnabled;
+   if(!enabling){
+     if(!codeEnabled) return;
+     builderEnabled=false;
+   } else {
+     builderEnabled=true; visualEnabled=false;
+     if(svg){ $("canvas")?.replaceChildren(); $("bldCanvas")?.replaceChildren(svg); }
+     if(codeEnabled && !codeDirty) syncCodeFromVisual();
+   }
+   updateViewLayout(false);
+   return;
+ }
+ if(view==="code"){
+   const enabling=!codeEnabled;
+   if(!enabling){
+     if(!visualEnabled && !builderEnabled) return;
+     if((visualEnabled||builderEnabled)&&codeDirty&&!applyCode())return;
+     codeEnabled=false;
+   } else {
+     codeEnabled=true;
+     if(!codeDirty) syncCodeFromVisual();
+   }
+   updateViewLayout(codeEnabled && !(visualEnabled||builderEnabled));
+   if(codeEnabled && !(visualEnabled||builderEnabled)) $("codeEditor")?.focus();
+   return;
+ }
 }
 function applyCode(){
  const source=$("codeEditor").value;
- if(!source.trim()){ $("codeError").textContent="Cole ou escreva um documento SVG antes de aplicar.";return false; }
+ if(!source.trim()){ $("codeError").textContent="Paste or type an SVG document before applying it.";return false; }
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
  const err=doc.querySelector("parsererror");
  if(err||doc.documentElement?.localName!=="svg"){
-   $("codeError").textContent="SVG inválido: "+(err?.textContent?.replace(/\s+/g," ").slice(0,260)||"o documento precisa ter um elemento raiz <svg>.");
+   $("codeError").textContent="Invalid SVG: "+(err?.textContent?.replace(/\s+/g," ").slice(0,260)||"the document must have an <svg> root element.");
    return false;
  }
- $("codeError").textContent="";loadSvg(source);$("codeStatus").textContent="Código aplicado ao visual.";codeDirty=false;resetCodeHistory(source);return true;
+ $("codeError").textContent="";loadSvg(source);$("codeStatus").textContent="Code applied to the visual editor.";codeDirty=false;resetCodeHistory(source);return true;
 }
-$("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");$("applyCode").onclick=applyCode;
+$("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
+const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
 updateViewLayout();renderCodeHighlight();
+// If empty, start with a basic editable SVG
+if(!svg && !$("codeEditor").value.trim()){
+  const tpl = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">\n</svg>`;
+  loadSvg(tpl);
+  if(codeEnabled) syncCodeFromVisual();
+}
 $("codeEditor").addEventListener("input",()=>{
  recordCodeEdit();
- codeDirty=true;$("codeStatus").textContent="Alterações no código";
+ codeDirty=true;$("codeStatus").textContent="Code changes pending";
  scheduleCodeHighlight();
  if(previewTimer)clearTimeout(previewTimer);
- if(visualEnabled&&codeEnabled){
+ if((visualEnabled||builderEnabled)&&codeEnabled){
    previewTimer=setTimeout(()=>{
      const source=$("codeEditor").value,doc=new DOMParser().parseFromString(source,"image/svg+xml"),err=doc.querySelector("parsererror");
-     if(err||doc.documentElement?.localName!=="svg"){$("codeStatus").textContent="Prévia aguardando um SVG válido";return;}
-     const start=$("codeEditor").selectionStart,end=$("codeEditor").selectionEnd,scroll=$("codeEditor").scrollTop;
-     loadSvg(source);codeDirty=false;lastCodeSnapshot=source;$("codeStatus").textContent="Prévia atualizada automaticamente";$("codeError").textContent="";
-     $("codeEditor").focus();$("codeEditor").setSelectionRange(start,end);$("codeEditor").scrollTop=scroll;
-   },120);
+     if(err||doc.documentElement?.localName!=="svg"){$("codeStatus").textContent="Preview waiting for valid SVG";return;}
+     const editor=$("codeEditor"),hadFocus=document.activeElement===editor;
+     const start=editor.selectionStart,end=editor.selectionEnd,scroll=editor.scrollTop;
+     loadSvg(source,{preserveViewport:true});codeDirty=false;lastCodeSnapshot=source;
+     $("codeStatus").textContent="Preview updated automatically";$("codeError").textContent="";
+     if(hadFocus)editor.focus();
+     editor.setSelectionRange(start,end);editor.scrollTop=scroll;
+   },400);
  }
 });
+function formatSvgSource(source){
+ const doc=new DOMParser().parseFromString(source,"image/svg+xml");
+ const root=doc.documentElement;
+ if(doc.querySelector("parsererror")||root?.localName!=="svg"){
+   throw new Error("Invalid SVG: the document must have an <svg> root element.");
+ }
+ const serializer=new XMLSerializer();
+ const textSensitiveElements=new Set(["text","tspan","textpath","title","desc","style","script","foreignobject","metadata"]);
+ function formatNode(node,depth,preserveWhitespace=false){
+   const indent="  ".repeat(depth);
+   if(node.nodeType!==Node.ELEMENT_NODE)return indent+serializer.serializeToString(node);
+   const space=node.getAttributeNS("http://www.w3.org/XML/1998/namespace","space");
+   preserveWhitespace=space==="preserve"||(space!=="default"&&preserveWhitespace)||
+     textSensitiveElements.has(node.localName.toLowerCase());
+   if(preserveWhitespace)return indent+serializer.serializeToString(node);
+   const elementChildren=[...node.childNodes].filter(child=>child.nodeType===Node.ELEMENT_NODE);
+   const hasText=[...node.childNodes].some(child=>
+     (child.nodeType===Node.TEXT_NODE&&/\S/.test(child.nodeValue||""))||
+     child.nodeType===Node.CDATA_SECTION_NODE
+   );
+   if(!elementChildren.length||hasText)return indent+serializer.serializeToString(node);
+   const opening=serializer.serializeToString(node.cloneNode(false)).replace(/\s*\/>$/u,">");
+   const children=[...node.childNodes]
+     .filter(child=>!(child.nodeType===Node.TEXT_NODE&&!(child.nodeValue||"").trim()))
+     .map(child=>formatNode(child,depth+1,preserveWhitespace));
+   return `${indent}${opening}\n${children.join("\n")}\n${indent}</${node.nodeName}>`;
+ }
+ const declaration=source.match(/^\s*(<\?xml[\s\S]*?\?>)/i)?.[1];
+ const parts=[...(declaration?[declaration]:[])];
+ [...doc.childNodes].forEach(node=>{
+   if(node.nodeType===Node.TEXT_NODE&&!(node.nodeValue||"").trim())return;
+   parts.push(formatNode(node,0));
+ });
+ return parts.join("\n");
+}
 $("codeEditor").addEventListener("keydown",e=>{
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(mod&&!e.shiftKey&&key==="f"){
+   e.preventDefault();openCodeFind();return;
+ }
+ if(e.key==="Escape"&&!$("codeFindBar").hidden){
+   e.preventDefault();closeCodeFind();return;
+ }
+ if(mod&&e.shiftKey&&key==="f"){
+   e.preventDefault();
+   try{
+     const editor=e.target;
+     editor.value=formatSvgSource(editor.value);
+     editor.dispatchEvent(new Event("input",{bubbles:true}));
+     $("codeStatus").textContent="SVG code formatted.";
+     $("codeError").textContent="";
+   }catch(error){
+     $("codeError").textContent=error?.message||String(error);
+     $("codeStatus").textContent="Could not format the SVG.";
+   }
+   return;
+ }
+ if(mod&&key==="x"){
+   const ed=e.target;
+   if(ed.selectionStart===ed.selectionEnd){
+     e.preventDefault();
+     const val=ed.value, start=ed.selectionStart;
+     const lineStart=val.lastIndexOf('\n', start-1)+1;
+     let lineEnd=val.indexOf('\n', start);
+     if(lineEnd<0) lineEnd=val.length; else lineEnd+=1;
+     const line=val.slice(lineStart, lineEnd);
+     try{ navigator.clipboard.writeText(line); }catch(_){}
+     ed.setSelectionRange(lineStart, lineEnd);
+     document.execCommand('cut');
+     return;
+   }
+   // has selection, let default cut
+ }
  if(mod&&key==="z"){e.preventDefault();restoreCodeEdit(e.shiftKey?"redo":"undo");return;}
  if(mod&&key==="y"){e.preventDefault();restoreCodeEdit("redo");return;}
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
- if(mod&&key==="enter"){e.preventDefault();applyCode();return;}
  if(mod&&key==="a"){e.preventDefault();e.target.select();return;}
  if(e.key==="Tab"){e.preventDefault();const a=e.target.selectionStart,b=e.target.selectionEnd;e.target.setRangeText("  ",a,b,"end");e.target.dispatchEvent(new Event("input",{bubbles:true}));}
+});
+function openCodeFind(){
+ const editor=$("codeEditor"),find=$("codeFindInput"),selection=editor.value.slice(editor.selectionStart,editor.selectionEnd);
+ $("codeFindBar").hidden=false;
+ if(selection&&!/[\r\n]/.test(selection))find.value=selection;
+ find.focus();find.select();
+ findCodeMatch(1,false);
+}
+function closeCodeFind(){
+ $("codeFindBar").hidden=true;$("codeEditor").focus();
+}
+function findCodeMatch(direction=1,focusEditor=true){
+ const editor=$("codeEditor"),query=$("codeFindInput").value,status=$("codeFindStatus"),text=editor.value;
+ if(!query){status.textContent="";return false}
+ const start=direction>0?editor.selectionEnd:editor.selectionStart;
+ let index=direction>0?text.indexOf(query,start):text.lastIndexOf(query,start-1);
+ if(index<0)index=direction>0?text.indexOf(query):text.lastIndexOf(query);
+ if(index<0){status.textContent="Not found";return false}
+ const matches=[];let match=text.indexOf(query);
+ while(match>=0){matches.push(match);match=text.indexOf(query,match+query.length)}
+ if(focusEditor)editor.focus();
+ editor.setSelectionRange(index,index+query.length);
+ const lineNumber=text.slice(0,index).split("\n").length-1;
+ const styles=getComputedStyle(editor),lineHeight=parseFloat(styles.lineHeight);
+ if(Number.isFinite(lineHeight)){
+   editor.scrollTop=lineNumber*lineHeight;
+   const highlight=$("codeHighlight");
+   if(highlight){highlight.scrollTop=editor.scrollTop;highlight.scrollLeft=editor.scrollLeft}
+ }
+ status.textContent=`${matches.indexOf(index)+1} / ${matches.length}`;
+ return true;
+}
+function replaceCodeMatch(){
+ const editor=$("codeEditor"),query=$("codeFindInput").value;
+ if(!query){$("codeFindStatus").textContent="Enter text to find";return}
+ if(editor.value.slice(editor.selectionStart,editor.selectionEnd)!==query&&!findCodeMatch(1))return;
+ const start=editor.selectionStart,replacement=$("codeReplaceInput").value;
+ editor.setRangeText(replacement,start,editor.selectionEnd,"end");
+ editor.dispatchEvent(new Event("input",{bubbles:true}));
+ findCodeMatch(1);
+}
+function replaceAllCodeMatches(){
+ const editor=$("codeEditor"),query=$("codeFindInput").value,status=$("codeFindStatus");
+ if(!query){status.textContent="Enter text to find";return}
+ const matches=editor.value.split(query).length-1;
+ if(!matches){status.textContent="Not found";return}
+ const start=editor.selectionStart,newValue=editor.value.split(query).join($("codeReplaceInput").value);
+ editor.value=newValue;editor.setSelectionRange(Math.min(start,newValue.length),Math.min(start,newValue.length));
+ editor.dispatchEvent(new Event("input",{bubbles:true}));
+ status.textContent=`${matches} occurrence(s) replaced`;
+}
+$("codeFindNext").onclick=()=>findCodeMatch(1);
+$("codeFindPrevious").onclick=()=>findCodeMatch(-1);
+$("codeReplace").onclick=replaceCodeMatch;
+$("codeReplaceAll").onclick=replaceAllCodeMatches;
+$("codeFindClose").onclick=closeCodeFind;
+$("codeFindInput").addEventListener("input",()=>findCodeMatch(1,false));
+$("codeFindInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter"){e.preventDefault();findCodeMatch(e.shiftKey?-1:1)}
+ else if(e.key==="Escape"){e.preventDefault();closeCodeFind()}
+});
+$("codeReplaceInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter"){e.preventDefault();replaceCodeMatch()}
+ else if(e.key==="Escape"){e.preventDefault();closeCodeFind()}
 });
 
 function nudgeSelection(dx,dy){
@@ -612,11 +1121,12 @@ function rotateSelection(delta){
  if(selected.length!==1)return false;const el=selected[0],w=wrapperOf(el);setAngle((+w.dataset.angle||0)+delta);return true;
 }
 document.addEventListener("keydown",e=>{
- if(!visualEnabled||!svg)return;
+ if(!(visualEnabled||builderEnabled)||!svg)return;
  const target=e.target,tag=target?.tagName?.toLowerCase();
  if(["input","textarea","select"].includes(tag)||target?.isContentEditable)return;
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
+ if(e.key==="Delete"||e.key==="Del"){if(deleteSelection())e.preventDefault();return;}
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="m"){setMode("move");e.preventDefault();return;}
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="r"){setMode("rotate");e.preventDefault();return;}
  if(!mod&&!e.altKey&&(key==="["||key==="]")&&selected.length){
@@ -630,3 +1140,99 @@ document.addEventListener("keydown",e=>{
  }
 });
 document.addEventListener("keyup",e=>{if(nudgePending&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){saveHistory();nudgePending=false;}});
+function syncBuilderFromSvg(){
+  const bc=$("bldCanvas"); if(!bc||!svg) return;
+  if(svg.parentElement !== bc){ $("canvas")?.replaceChildren(); bc.replaceChildren(svg); }
+  const st=$("bldStatus"); if(st) st.textContent="Builder: SVG loaded.";
+}
+function getVBCenter(){
+  const vb = viewBoxOf()||{x:0,y:0,w:300,h:300};
+  return {cx: vb.x + vb.w/2, cy: vb.y + vb.h/2, vb};
+}
+function bldInsertShape(kind){
+  if(!svg){ alert('Load an SVG first.'); return; }
+  const {cx,cy,vb} = getVBCenter();
+  let el;
+  if(kind==='rect'){ el=document.createElementNS(NS,'rect'); el.setAttribute('x',cx-20); el.setAttribute('y',cy-15); el.setAttribute('width',40); el.setAttribute('height',30); el.setAttribute('fill','#6aa0ff'); el.setAttribute('stroke','#1f2a33'); }
+  else if(kind==='circle'){ el=document.createElementNS(NS,'circle'); el.setAttribute('cx',cx); el.setAttribute('cy',cy); el.setAttribute('r',Math.min(vb.w,vb.h)*0.08); el.setAttribute('fill','#6aa0ff'); }
+  else if(kind==='ellipse'){ el=document.createElementNS(NS,'ellipse'); el.setAttribute('cx',cx); el.setAttribute('cy',cy); el.setAttribute('rx',Math.min(vb.w,vb.h)*0.15); el.setAttribute('ry',Math.min(vb.w,vb.h)*0.1); el.setAttribute('fill','#6aa0ff'); }
+  else if(kind==='line'){ el=document.createElementNS(NS,'line'); el.setAttribute('x1',cx-30); el.setAttribute('y1',cy); el.setAttribute('x2',cx+30); el.setAttribute('y2',cy); el.setAttribute('stroke','#dce2eb'); el.setAttribute('stroke-width','2'); }
+  else if(kind==='polyline'){ el=document.createElementNS(NS,'polyline'); el.setAttribute('points',`${cx-30},${cy+15} ${cx},${cy-15} ${cx+30},${cy+15}`); el.setAttribute('fill','none'); el.setAttribute('stroke','#dce2eb'); el.setAttribute('stroke-width','2'); }
+  else if(kind==='polygon'){ el=document.createElementNS(NS,'polygon'); el.setAttribute('points',`${cx},${cy-20} ${cx+20},${cy+15} ${cx-20},${cy+15}`); el.setAttribute('fill','#6aa0ff'); }
+  else if(kind==='path'){ el=document.createElementNS(NS,'path'); el.setAttribute('d',`M ${cx-20} ${cy+10} Q ${cx} ${cy-25} ${cx+20} ${cy+10} Z`); el.setAttribute('fill','#6aa0ff'); }
+  else if(kind==='text'){ el=document.createElementNS(NS,'text'); el.setAttribute('x',cx); el.setAttribute('y',cy); el.setAttribute('fill','#e8eaf0'); el.setAttribute('font-size','16'); el.textContent='Text'; }
+  else if(kind==='image'){ el=document.createElementNS(NS,'image'); el.setAttribute('x',cx-40); el.setAttribute('y',cy-30); el.setAttribute('width',80); el.setAttribute('height',60); el.setAttribute('href',''); }
+  else if(kind==='g'){ el=document.createElementNS(NS,'g'); }
+  if(!el) return;
+  // Insert into selected group if applicable, else into svg root
+  let parent = svg;
+  if(selected.length===1){
+    const w = wrapperOf(selected[0]);
+    const child = w?.firstElementChild;
+    if(child && child.tagName && child.tagName.toLowerCase()==='g') parent = child;
+    else parent = w?.parentElement || svg;
+  }
+  parent.appendChild(el);
+  // Wrap drawable elements for Visual manipulation
+  if(el.matches && el.matches(drawable)){
+    const key='part-'+(++keyCounter);
+    const wrapper=document.createElementNS(NS,'g');
+    wrapper.setAttribute('data-editor-wrapper',key);
+    parent.insertBefore(wrapper, el);
+    wrapper.appendChild(el);
+    el.setAttribute('data-editor-key',key);
+    wrapper.dataset.tx='0'; wrapper.dataset.ty='0'; wrapper.dataset.angle='0';
+    wrapper.dataset.label = labelFor(el, keyCounter);
+  }
+  saveHistory();
+  syncBuilderFromSvg();
+  if(codeEnabled && !codeDirty) syncCodeFromVisual();
+  const st=$("bldStatus"); if(st) st.textContent = `Inserted: ${kind}`;
+  buildTree();
+}
+// Builder wiring
+document.querySelectorAll('[data-shape]').forEach(btn=>{
+  btn.addEventListener('click',()=> bldInsertShape(btn.getAttribute('data-shape')));
+});
+const _pathCutterToggle = document.getElementById('pathCutterToggle');
+const _pcCursor = document.getElementById('pathCutterCursor');
+function setPathCutterShape(shape){
+  pathCutterShape=shape;
+  _pcCursor?.classList.toggle("square",shape==="square");
+  document.querySelectorAll("[data-cutter-shape]").forEach(button=>{
+    const active=button.dataset.cutterShape===shape;
+    button.classList.toggle("active",active);
+    button.setAttribute("aria-pressed",String(active));
+  });
+}
+document.querySelectorAll("[data-cutter-shape]").forEach(button=>{
+  button.addEventListener("click",()=>setPathCutterShape(button.dataset.cutterShape));
+});
+function updatePCCursor(e){
+  if(!_pcCursor) return;
+  if(!pathCutterOn || !builderEnabled){ _pcCursor.hidden = true; return; }
+  const preview = document.querySelector('.builder-preview');
+  if(!preview) return;
+  const rect = preview.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  const r = Number($('pathCutterRadius')?.value||8);
+  _pcCursor.style.left = x + 'px';
+  _pcCursor.style.top = y + 'px';
+  _pcCursor.style.width = (r*2) + 'px';
+  _pcCursor.style.height = (r*2) + 'px';
+  _pcCursor.hidden = false;
+}
+if(_pathCutterToggle){ _pathCutterToggle.addEventListener('change', e=>{
+  pathCutterOn=e.target.checked;
+  $("bldCanvas").style.cursor=pathCutterOn?"crosshair":"default";
+  if(!pathCutterOn && _pcCursor) _pcCursor.hidden = true;
+  const st=$("bldStatus"); if(st) st.textContent=pathCutterOn
+    ?"Path Cutter active: drag over paths to remove points within the radius."
+    :"Builder ready.";
+}); }
+const _pathCutterRadius=$("pathCutterRadius");
+if(_pathCutterRadius)_pathCutterRadius.addEventListener("input",()=>{
+  const out=$("pathCutterRadiusOut");if(out)out.textContent=_pathCutterRadius.value;
+});
+$("bldCanvas").addEventListener('mousemove', updatePCCursor);
+$("bldCanvas").addEventListener('mouseleave', ()=>{ if(_pcCursor) _pcCursor.hidden = true; });

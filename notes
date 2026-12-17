@@ -1,3 +1,7 @@
-- Quero que os caracteres do Code svg sejam coloridos na convenção svg para melhorar visualização e o fundo seja #111111, faça isso sem quebrar, 
-- <>/ marcadores deveriam ter aquela cor especifica tags outra cor, etc
-- Além disso, é preciso algo especial também, além das convenções de svg, deve ter também as convenções de css porque style pode ter aqueles pseudo css de svg
+Path Cutter feature: The Path Cutter is being implemented, but it still has issues.
+
+- When cutting, it removes parts of the path outside the cutting radius.
+
+Expected behavior:
+
+- Only path segments within the Path Cutter's radius should be removed, updating the SVG. For example, cutting through the middle of one path should remove that section and leave two independent paths. Cutting across multiple paths should split each affected path, progressively cutting through the image.

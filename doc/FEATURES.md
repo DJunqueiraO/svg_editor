@@ -1,0 +1,43 @@
+# Features
+
+## Visual mode
+
+- Select elements by clicking them (`Ctrl`/`Cmd` supports multi-selection where implemented).
+- Move and rotate selected elements using the Move/Rotate modes or keyboard shortcuts.
+- Navigate and select parts in the layer/structure tree (`#parts`).
+- Adjust rotation with the slider when applicable.
+- Reorder elements in Z-order: raise/lower or bring to front/send to back using buttons and shortcuts.
+- Resize or move the visible area using the `viewBox` frame handles and the `vbX`, `vbY`, `vbW`, and `vbH` numeric fields.
+- Zoom with `Ctrl` + mouse wheel.
+- Pan horizontally with `Shift` + mouse wheel.
+- Toggle SVG SMIL and CSS animations with the **Animations** button. Its illuminated state indicates that animations are enabled; the dimmed state indicates that they are paused.
+
+## Code mode
+
+- A `<textarea>` code editor with a syntax-highlighted overlay for tags, attributes, strings, and CSS inside `<style>`.
+- Live synchronization: after a short debounce, edits reload the SVG when Code is open alongside Visual or Builder.
+- `Ctrl+X` cuts the current line when there is no selection; otherwise, it performs the standard cut operation.
+- `Tab` inserts spaces.
+- `Ctrl+S` exports the SVG.
+- `Ctrl+Shift+F` formats the SVG while preserving its behavior; it does not remove groups whose redundancy cannot be verified.
+
+## Builder mode
+
+- **SVG Shapes**: buttons insert `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, or `g` at the center of the `viewBox`. When an element is selected, insertion may occur inside its group.
+- Tools can add reusable resources inside `defs`.
+- A dedicated Path Cutter panel provides path editing tools.
+
+## Clip paths
+
+- Create and apply `clipPath` elements to selected elements.
+- Available shapes: **Rect**, **Circle**, and **Ellipse**. The editor creates a `<clipPath>` inside `<defs>` with a generated ID (for example, `clip1`) and applies it with `clip-path="url(#...)"` to selected wrappers.
+- Recommended workflow: select elements in **Visual** (including multi-selection and `Ctrl+A`), then open **Clippath** and choose a shape.
+
+## History
+
+- Undo/redo for SVG state, stored in a bounded in-memory history.
+- Includes structural and attribute changes controlled by the editor.
+
+## Export
+
+- Generates SVG XML with an XML declaration and serializes the DOM, removing overlays and editor-only attributes where appropriate.

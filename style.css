@@ -13,12 +13,20 @@
 .vb-grid label{margin:0;font-size:11px;color:#aeb6c4;display:flex;flex-direction:column;gap:3px}
 .vb-grid input{width:100%;background:#22252b;border:1px solid #505662;color:#e8eaf0;padding:5px 6px;border-radius:4px;font:12px ui-monospace,SFMono-Regular,Consolas,monospace}
 
-/* Abas Visual / Code */
+/* Visual / Code tabs */
 header{gap:10px}
 .view-tabs{display:flex;align-items:center;gap:4px;margin-right:auto}
 .view-tabs .tab{min-width:76px;background:transparent;border-color:transparent;color:#aeb6c4}
 .view-tabs .tab.active{background:#194b6b;border-color:#398bc2;color:#fff}
 header strong{margin-right:8px}
+.file-actions{display:flex;align-items:center;gap:8px}
+.file-actions>button{height:36px;min-width:88px;margin:0;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap}
+.canvas svg[data-editor-stop-animations],.canvas svg[data-editor-stop-animations] *{animation-play-state:paused!important}
+.animation-toggle{display:flex;align-items:center;gap:8px;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.animation-toggle::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:#68717e;box-shadow:0 0 0 2px #3a404a}
+.animation-toggle.is-enabled{background:#173d35;border-color:#37aa7b;color:#e5fff4;box-shadow:0 0 8px #2fa87555}
+.animation-toggle.is-enabled::before{background:#48e0a1;box-shadow:0 0 8px #48e0a1}
+.animation-toggle.is-paused{background:#343943;border-color:#505662;color:#9da5b2;box-shadow:none}
 .view-panel{min-width:0;min-height:0}
 #visualView{display:grid;grid-template-columns:260px 1fr;height:100%}
 #visualView[hidden],#codeView[hidden]{display:none}
@@ -28,6 +36,13 @@ header strong{margin-right:8px}
 .code-toolbar{height:44px;min-height:44px;padding:0 12px;display:flex;align-items:center;gap:12px;background:#22252b;border-bottom:1px solid #393d46}
 .code-toolbar>span:first-child{font-weight:600;color:#dce2eb}
 .code-status{font-size:12px;color:#929ba9;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.code-find-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;background:#22252b;border-bottom:1px solid #393d46}
+.code-find-bar[hidden]{display:none}
+.code-find-bar input{min-width:0;width:180px;padding:6px 8px;background:#17191d;border:1px solid #505662;border-radius:4px;color:#e8eaf0;font:12px ui-monospace,SFMono-Regular,Consolas,monospace}
+.code-find-bar input:focus{outline:1px solid #398bc2;border-color:#398bc2}
+.code-find-bar button{padding:5px 8px;font-size:12px}
+#codeFindStatus{min-width:70px;color:#929ba9;font-size:11px}
+@media(max-width:700px){.code-find-bar{flex-wrap:wrap}.code-find-bar input{flex:1;width:100px}}
 .code-editor-wrap{position:relative;flex:1;min-height:0;background:#111111}
 #codeHighlight,#codeEditor{position:absolute;inset:0;margin:0;border:0;outline:0;padding:18px 20px;font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto;background:transparent}
 #codeHighlight{pointer-events:none;overflow:hidden;user-select:none;color:#d9e2ef;z-index:0}
@@ -35,7 +50,7 @@ header strong{margin-right:8px}
 #codeEditor::placeholder{color:#929ba9}
 #codeEditor::selection{background:rgba(66,165,232,.35);color:transparent}
 
-/* Convenções de cor do realce SVG/XML */
+/* SVG/XML syntax highlighting colors */
 #codeHighlight .xml-punct{color:#8fa3bb}
 #codeHighlight .xml-tag{color:#569cd6}
 #codeHighlight .xml-attr{color:#9cdcfe}
@@ -45,7 +60,7 @@ header strong{margin-right:8px}
 #codeHighlight .xml-doctype{color:#d7ba7d}
 #codeHighlight .xml-decl{color:#c586c0}
 
-/* Convenções de cor do CSS embutido em <style> e em atributos style="" */
+/* CSS syntax highlighting colors in <style> and style="" attributes */
 #codeHighlight .css-comment{color:#6a9955;font-style:italic}
 #codeHighlight .css-at{color:#c586c0}
 #codeHighlight .css-pe{color:#d7ba7d}
@@ -75,7 +90,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid #555d6a;border-radius:
 main{display:block;height:calc(100vh - 56px)}
 
 
-/* Visual e Code podem ficar ativos simultaneamente em duas colunas. */
+/* Visual and Code views can be shown side by side. */
 main.split-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;height:calc(100vh - 56px);overflow:hidden}
 main.single-view{display:block;height:calc(100vh - 56px)}
 main.split-view>#visualView,main.split-view>#codeView{width:100%;height:100%;min-width:0;min-height:0}
@@ -86,3 +101,104 @@ main.split-view .code-toolbar{gap:7px;padding:0 8px}
 main.split-view .code-status{font-size:10px}
 @media(max-width:850px){main.split-view{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}main.split-view>#visualView{grid-template-columns:minmax(135px,30%) minmax(0,1fr)}main.split-view aside{padding:8px}}
 @media(max-width:600px){main.split-view{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr}main.split-view>#visualView{grid-template-columns:150px minmax(0,1fr);border-right:0;border-bottom:1px solid #444b57}}
+/* =================== Builder =================== */
+#builderView{height:100%}
+#builderView[hidden]{display:none}
+.builder-view{height:100%;display:flex;flex-direction:column}
+.builder-layout{display:grid;grid-template-columns:310px 1fr;flex:1;min-height:0}
+
+/* Sidebar: continuous vertical scrolling without overflow */
+.builder-side{
+  border-right:1px solid #444b57;
+  overflow-y:auto;overflow-x:hidden;
+  min-height:0;
+  display:flex;flex-direction:column;
+  gap:0;
+  scrollbar-width:thin;scrollbar-color:#3c4252 transparent;
+}
+
+/* Collapsible panels (details/summary) */
+.builder-panel-collapsible{
+  border-bottom:1px solid #393d46;
+  padding:0;
+}
+.builder-panel-collapsible:last-child{border-bottom:0}
+.builder-panel-summary{
+  display:flex;align-items:center;
+  padding:10px 14px;
+  cursor:pointer;
+  user-select:none;
+  list-style:none;
+  background:#1e2229;
+}
+.builder-panel-summary::-webkit-details-marker{display:none}
+.builder-panel-summary::before{
+  content:'▾';margin-right:7px;color:#7a8898;font-size:11px;transition:transform .15s;
+}
+.builder-panel-collapsible:not([open]) .builder-panel-summary::before{
+  transform:rotate(-90deg);
+}
+.builder-panel-summary h3{
+  margin:0;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:#9aa5b5;
+}
+.builder-panel-collapsible > *:not(summary){
+  padding:0 12px 12px;
+}
+/* Internal horizontal scrolling for grids */
+.shape-scroll-wrap{overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#3c4252 transparent}
+.adv-scroll-wrap{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3c4252 transparent}
+
+/* Shape grid */
+.shape-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;min-width:200px}
+.shape-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:4px;padding:8px 4px;min-height:64px;
+  background:#292e37;border:1px solid #505662;color:#dce2eb;
+  border-radius:6px;cursor:pointer;font-size:11px;white-space:nowrap;
+}
+.shape-btn:hover{background:#3b4655;border-color:#5a9bd5}
+.shape-btn svg{width:28px;height:28px;color:#9fe8ff;flex-shrink:0}
+.shape-btn span{line-height:1.2}
+
+/* Advanced panel sections */
+.adv-section-title{
+  font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:#7a8898;
+  margin:14px 0 6px;border-bottom:1px solid #333a46;padding-bottom:4px;
+}
+.adv-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;min-width:200px}
+.adv-btn{
+  display:flex;align-items:center;
+  padding:7px 9px;
+  background:#292e37;border:1px solid #505662;color:#dce2eb;
+  border-radius:6px;cursor:pointer;font-size:11.5px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.adv-btn:hover{background:#3b4655;border-color:#5a9bd5}
+.adv-btn code{font-size:10.5px;color:#9fe8ff;background:transparent;border:0;padding:0}
+.pathcutter-toggle{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:13px;padding:4px 0}
+.pathcutter-toggle input{accent-color:#42a5e8;width:16px;height:16px;cursor:pointer}
+.pathcutter-shapes{display:flex;gap:6px;margin:8px 0}
+.pathcutter-shape-btn{width:34px;height:30px;display:grid;place-items:center;background:#292e37;border:1px solid #505662;border-radius:5px;color:#dce2eb;cursor:pointer}
+.pathcutter-shape-btn:hover{background:#3b4655;border-color:#5a9bd5}
+.pathcutter-shape-btn.active{background:#26435b;border-color:#42a5e8;color:#9fe8ff}
+
+/* Main builder area */
+.builder-main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#141618}
+.builder-toolbar{height:40px;min-height:40px;padding:0 12px;display:flex;align-items:center;border-bottom:1px solid #393d46;background:#1a1c20}
+.builder-preview{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#1a1c20,#121314)}
+.builder-canvas{min-height:280px}
+
+@media(max-width:900px){
+  .builder-layout{grid-template-columns:260px 1fr}
+  .shape-grid{grid-template-columns:repeat(2,1fr)}
+  .adv-grid{grid-template-columns:1fr}
+}
+/* Builder + Code split: 50/50 Builder (esq) | Code (dir) */
+main.split-view.split-builder-code{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+main.split-view.split-builder-code #builderView{display:flex !important;flex-direction:column;min-width:0;min-height:0;border-right:1px solid #444b57}
+main.split-view.split-builder-code .builder-layout{display:grid;grid-template-columns:300px minmax(0,1fr);flex:1;min-height:0}
+main.split-view.split-builder-code #codeView{display:flex !important;min-width:0;min-height:0}
+
+
+.pathcutter-cursor{position:absolute;pointer-events:none;border:2px solid rgba(255,80,80,0.9);border-radius:50%;background:rgba(255,80,80,0.1);transform:translate(-50%,-50%);z-index:10}
+.pathcutter-cursor.square{border-radius:0}

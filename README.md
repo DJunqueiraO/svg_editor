@@ -1,10 +1,10 @@
-# Editor Pivot SVG
+# SVG Editor
 
-Editor simples para abrir SVG, selecionar partes, mover e girar, e salvar novamente em SVG.
+A lightweight editor for opening SVG files, selecting and transforming parts, and saving the result as SVG.
 
-## Abrir em janela própria (Linux)
+## Run as a desktop app (Linux)
 
-No terminal, entre na pasta extraída e execute:
+From the project directory, run:
 
 ```bash
 chmod +x instalar.sh executar.sh
@@ -12,66 +12,71 @@ chmod +x instalar.sh executar.sh
 ./executar.sh
 ```
 
-O programa usa **pywebview** para abrir a interface em uma janela nativa, sem precisar abrir o navegador manualmente. No Linux, o pywebview precisa de um backend WebKitGTK instalado no sistema. Em distribuições baseadas em Ubuntu/Debian, se necessário:
+The app uses **pywebview** to open in a native window. On Linux, pywebview requires a WebKitGTK backend. On Ubuntu/Debian-based distributions, install these packages if needed:
 
 ```bash
 sudo apt install python3-gi python3-gi-cairo gir1.2-webkit2-4.1
 ```
 
-Em outras distribuições, instale os pacotes equivalentes de GTK3/WebKit2GTK. Depois rode `./executar.sh` (o script usa o `.venv/bin/python` do projeto quando existe). Também é possível rodar diretamente: `.venv/bin/python run.py`.
+On other distributions, install the equivalent GTK3/WebKit2GTK packages. `executar.sh` uses the project's `.venv/bin/python` when available. You can also run `.venv/bin/python run.py` directly.
 
-## Alternativa
+## Alternative
 
-Também é possível abrir `index.html` diretamente no navegador.
+Open `index.html` in a browser. Raster image vectorization requires the desktop app and its Python dependencies.
 
-## Uso
+## Usage
 
-1. Clique em **Carregar SVG**.
-2. Escolha uma parte na lista ou clique diretamente nela.
-3. Use **Mover** e arraste a parte para reposicioná-la.
-4. Use **Girar** e arraste ao redor do centro da parte, ou ajuste o controle de rotação.
-5. Na seção **Ordem de sobreposição (Z)**, use **Subir/Descer** para alterar uma posição ou **Trazer para frente/Enviar para trás** para ir ao extremo da camada. Para sobrepor a mão à coxa, selecione a linha do grupo `lefthand` na árvore (não um caminho interno) e use **Trazer para frente**.
-6. Clique em **Salvar SVG**. No diálogo nativo, escolha a pasta e o nome do arquivo (o botão só fica ativo depois de carregar um SVG). Se o navegador não oferecer o diálogo de salvamento, o arquivo é baixado como `personagem_editado.svg`.
+1. Click **Load** and choose an SVG or a PNG, JPEG, WebP, BMP, or TIFF image. Raster images are automatically vectorized into an editable SVG.
+2. Select a part from the layer tree or click it directly.
+3. Use **Move** and drag the part to reposition it.
+4. Use **Rotate** and drag around the part's center, or adjust the rotation slider.
+5. In **Z-order**, use **Raise/Lower** to move one layer, or **Bring to front/Send to back** to move it to the top or bottom. To place a hand over a thigh, select the `lefthand` group in the tree (not an inner path) and choose **Bring to front**.
+6. Click **Save**. In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If the browser does not support a save dialog, the file is downloaded as `edited_artwork.svg`.
 
-A moldura azul tracejada na área visual mostra o `viewBox` do documento (as dimensões delimitadoras do SVG, como `0 0 78 143`), com um rótulo sobreposto contendo os números. Arraste as alças dos cantos e bordas para esticar ou reduzir essas dimensões; a alça central translada a região. Os campos "Dimensões do SVG (viewBox)" na barra lateral permitem digitar Min X, Min Y, Largura e Altura com precisão. SVGs sem `viewBox` recebem um calculado a partir do conteúdo ao serem carregados. Essas edições entram no histórico (`Ctrl+Z`/`Ctrl+Y`) e são refletidas no painel Code e no arquivo salvo; a moldura e as alças nunca são exportadas.
+The **Animations** button in the Visual panel toggles SVG SMIL and CSS animations. Its green light means animations are enabled; the dimmed state means they are paused. The setting also applies to SVGs loaded later.
 
-A aplicação envolve cada elemento vetorial selecionável em um grupo SVG de transformação. O desenho original permanece vetorial, e a exportação mantém as transformações e a ordem de pintura no próprio SVG. A ordem Z é alterada entre elementos irmãos no mesmo grupo SVG; essa restrição preserva herança de estilos, transformações e recortes definidos pelos grupos ancestrais.
+The dashed blue frame shows the document's `viewBox` (the SVG's visible bounds, such as `0 0 78 143`) with an overlaid label. Drag the corner and edge handles to resize it; drag the center handle to reposition it. Enter precise Min X, Min Y, Width, and Height values in the sidebar's **SVG Dimensions (viewBox)** fields. SVGs without a `viewBox` get one calculated from their content when loaded. These edits are undoable with `Ctrl+Z`/`Ctrl+Y`, appear in the Code panel, and are included when saved. The frame and handles are never exported.
 
+The editor wraps each selectable vector element in an SVG transform group. The original drawing remains vector-based, and export preserves transforms and paint order in the SVG. Z-order changes apply among sibling elements in the same SVG group, preserving inherited styles, transforms, and clipping from ancestor groups.
 
-## Atalhos e navegação
-- `Ctrl+C`: copiar parte(s) selecionada(s); `Ctrl+V`: duplicar/colar; `Ctrl+Z`: desfazer; `Ctrl+Y`: refazer; `Ctrl+A`: selecionar todos os elementos; `Esc`: limpar seleção.
-- Roda: rolagem vertical; `Shift` + roda: rolagem horizontal; `Ctrl` + roda: zoom.
-- A lista de partes agora é uma árvore hierárquica baseada na estrutura de grupos do SVG, com expandir/recolher.
-- `run.py` força o backend GTK (`webview.start(gui="gtk")`) e não tenta inicializar Qt. Avisos do Gio sobre arquivos `.desktop` sem permissão são do ambiente do sistema; não impedem a janela de funcionar se o processo termina com código 0.
+## Keyboard shortcuts and navigation
 
+- `Ctrl+C`: copy selected parts; `Ctrl+V`: duplicate/paste; `Ctrl+Z`: undo; `Ctrl+Y`: redo; `Ctrl+A`: select all elements; `Esc`: clear the selection.
+- Mouse wheel: scroll vertically; `Shift` + wheel: scroll horizontally; `Ctrl` + wheel: zoom.
+- The parts list is a hierarchical tree based on the SVG group structure, with expand/collapse controls.
+- `run.py` forces the GTK backend (`webview.start(gui="gtk")`) and does not try to initialize Qt. Gio warnings about `.desktop` files without permissions are system-environment warnings and do not prevent the window from working if the process exits with code 0.
 
-## Edição Visual e Code lado a lado
+## Visual and Code side by side
 
-Os botões **Visual** e **Code** no topo funcionam como toggles independentes. Pelo menos um painel permanece ativo:
-- **Visual ligado / Code desligado:** editor visual ocupa a janela inteira.
-- **Visual desligado / Code ligado:** editor de código ocupa a janela inteira.
-- **Visual ligado / Code ligado:** os dois painéis aparecem lado a lado, cada um ocupando metade da largura disponível.
+The **Visual** and **Code** buttons at the top work as independent toggles. At least one panel must remain active:
 
-Quando os dois painéis estão abertos, alterações válidas no código atualizam automaticamente a prévia visual (após uma pequena pausa na digitação). O botão **Aplicar código** e `Ctrl+Enter` continuam disponíveis para aplicar manualmente. Um SVG inválido não substitui a prévia atual. Ao editar visualmente, o código também é sincronizado quando não há alterações de código pendentes.
+- **Visual on / Code off:** the visual editor fills the window.
+- **Visual off / Code on:** the code editor fills the window.
+- **Visual on / Code on:** both panels appear side by side, each using half of the available width.
 
-### Atalhos do modo Visual
+When both panels are open, valid code edits automatically update the visual preview after a short pause. **Apply Code** and `Ctrl+Enter` can also apply changes manually. Invalid SVG does not replace the current preview. Visual edits synchronize to Code when there are no pending code changes.
 
-- `M`: ativar modo Mover; `R`: ativar modo Girar.
-- `[` / `]`: descer / subir no Z; `Shift` + `[` / `]`: enviar ao fundo / trazer à frente.
-- Setas: mover a seleção em 1 unidade; `Shift` + setas: mover em 10 unidades.
-- `Alt` + esquerda/direita: girar 1°; `Alt` + `Shift` + esquerda/direita: girar 5°.
-- `Ctrl+C` / `Ctrl+V`: copiar / colar seleção.
-- `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer.
-- `Ctrl+A`: selecionar todas as partes; `Esc`: limpar seleção.
-- `Ctrl+S`: salvar SVG (diálogo de salvamento quando o navegador oferece).
+### Visual mode shortcuts
 
-Os atalhos de edição são desativados enquanto o foco está em campos de texto ou no editor Code, para não interferir na digitação do código.
+- `M`: enable Move mode; `R`: enable Rotate mode.
+- `[` / `]`: lower / raise in Z-order; `Shift` + `[` / `]`: send to back / bring to front.
+- Arrow keys: move the selection by 1 unit; `Shift` + arrow keys: move by 10 units.
+- `Alt` + Left/Right: rotate by 1°; `Alt` + `Shift` + Left/Right: rotate by 5°.
+- `Ctrl+C` / `Ctrl+V`: copy / paste selection.
+- `Ctrl+Z` / `Ctrl+Y`: undo / redo.
+- `Ctrl+A`: select all parts; `Esc`: clear the selection.
+- `Ctrl+S`: save the SVG (opens a save dialog when the browser supports it).
 
+Editing shortcuts are disabled when a text field or the Code editor has focus.
 
-## Sincronização Visual / Code e atalhos do editor de código
+## Visual / Code synchronization and code editor shortcuts
 
-- Com Visual e Code abertos, alterações válidas no código atualizam a prévia automaticamente.
-- Alterações feitas no painel Visual sincronizam o código durante a movimentação/rotação e após operações concluídas.
-- O editor Code possui histórico próprio de edição: `Ctrl+Z` desfaz e `Ctrl+Y` ou `Ctrl+Shift+Z` refaz.
-- `Ctrl+A` seleciona o código; `Ctrl+S` salva o SVG; `Ctrl+Enter` aplica explicitamente o código.
-- A prévia é atualizada com pequeno atraso para evitar reconstruir o SVG a cada tecla pressionada.
+- With Visual and Code open together, valid code edits automatically update the preview.
+- Visual edits synchronize to Code while moving or rotating and after completed operations.
+- The Code editor has its own edit history: `Ctrl+Z` undoes, and `Ctrl+Y` or `Ctrl+Shift+Z` redoes.
+- `Ctrl+A` selects all code; `Ctrl+S` saves the SVG; `Ctrl+Enter` applies the code explicitly.
+- The preview updates after a short delay to avoid rebuilding the SVG on every keystroke.
+
+## Language policy
+
+English is the project's default language. Keep the user interface, buttons, messages, documentation, code comments, logs, and installer output in English for future changes. Add another language only as an explicitly requested localization; do not replace the English default.

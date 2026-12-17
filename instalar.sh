@@ -2,4 +2,4 @@
 set -eu
 cd "$(dirname "$0")"
 python3 -m pip install --user -r requirements.txt
-echo "Dependências instaladas. Execute ./executar.sh"
+echo "Dependencies installed. Run ./executar.sh"
