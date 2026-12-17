@@ -202,6 +202,14 @@ function select(el,add=false){
  const i=selected.indexOf(el);if(add&&i>=0)selected.splice(i,1);else if(i<0)selected.push(el);
  svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();
 }
+function preferredSelectionElement(target){
+ const hit=target.closest("[data-editor-key]");
+ if(!hit)return null;
+ for(let node=hit;node&&node!==svg;node=node.parentElement){
+   if(node!==hit&&node.localName==="g"&&node.hasAttribute("data-editor-key"))return node;
+ }
+ return hit;
+}
 function parentPoint(el,x,y){const parent=wrapperOf(el).parentElement,m=parent.getScreenCTM().inverse(),p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m)}
 function centerInParent(el){
  const w=wrapperOf(el),parent=w.parentElement,inv=parent.getCTM().inverse(),old=w.getAttribute("transform");w.removeAttribute("transform");
@@ -369,7 +377,7 @@ $("import").onclick=()=>$("importFile").click();
 $("importFile").onchange=e=>handleSelectedFile(e,true);
 $("canvas").addEventListener("pointerdown",e=>{
  if(!svg)return;
- const el=e.target.closest("[data-editor-key]");if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
+ const el=preferredSelectionElement(e.target);if(!el)return;select(el,e.ctrlKey||e.metaKey||e.shiftKey);
  const targets=topSelectedWrappers().map(w=>w.firstElementChild).filter(Boolean);if(!targets.includes(el)&&targets.length===1)targets[0]&&select(targets[0]);
  const p=parentPoint(el,e.clientX,e.clientY),w=wrapperOf(el),c=centerInParent(el);
  drag={els:targets.length?targets:[el],start:p,items:targets.map(item=>{const ww=wrapperOf(item),cc=centerInParent(item);return{el:item,tx:+ww.dataset.tx,ty:+ww.dataset.ty,angle:+ww.dataset.angle,center:{x:cc.x+(+ww.dataset.tx),y:cc.y+(+ww.dataset.ty)}}}),angle:+w.dataset.angle,startAngle:Math.atan2(p.y-(c.y+(+w.dataset.ty)),p.x-(c.x+(+w.dataset.tx)))*180/Math.PI};
