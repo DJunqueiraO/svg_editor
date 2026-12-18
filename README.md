@@ -50,6 +50,8 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 
 In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pixelize SVG** to rasterize the visible composition into merged rectangles. **Merge similar colors** controls perceptual CIELAB color tolerance from 0 (exact colors) to 100 (strong merging); transparency remains separate. The operation preserves the `viewBox`, but flattens the original layers and effects; use `Ctrl+Z` to undo it.
 
+Builder also provides **Selected Part** controls for rotation and reset. Choose **Move**, **Rotate**, or **Resize** in the sidebar and drag the selected part in the preview; Resize scales horizontally and vertically from the drag start point. `M`, `R`, and `E` select Move, Rotate, and Resize.
+
 The **Animations** button in the Visual panel toggles SVG SMIL and CSS animations. Its green light means animations are enabled; the dimmed state means they are paused. The setting also applies to SVGs loaded later.
 
 The dashed blue frame shows the document's `viewBox` (the SVG's visible bounds, such as `0 0 78 143`) with an overlaid label. Drag the corner and edge handles to resize it; drag the center handle to reposition it. Enter precise Min X, Min Y, Width, and Height values in the sidebar's **SVG Dimensions (viewBox)** fields. SVGs without a `viewBox` get one calculated from their content when loaded. These edits are undoable with `Ctrl+Z`/`Ctrl+Y`, appear in the Code panel, and are included when saved. The frame and handles are never exported.
@@ -76,6 +78,7 @@ When both panels are open, valid code edits automatically update the visual prev
 ### Visual mode shortcuts
 
 - `M`: enable Move mode; `R`: enable Rotate mode.
+- In Builder, `E` enables Resize mode.
 - `[` / `]`: lower / raise in Z-order; `Shift` + `[` / `]`: send to back / bring to front.
 - Arrow keys: move the selection by 1 unit; `Shift` + arrow keys: move by 10 units.
 - `Alt` + Left/Right: rotate by 1°; `Alt` + `Shift` + Left/Right: rotate by 5°.

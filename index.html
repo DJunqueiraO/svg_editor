@@ -65,6 +65,24 @@
     <div class="builder-layout">
       <aside class="builder-side">
 
+        <section class="builder-selection">
+          <strong>Selected Part</strong>
+          <span id="bldSelectedName" class="selected">None</span>
+          <label for="bldAngle">Rotation <output id="bldAngleOut">0°</output></label>
+          <input id="bldAngle" type="range" min="-180" max="180" value="0">
+          <div class="builder-selection-actions">
+            <button id="bldLeft" type="button">−5°</button>
+            <button id="bldRight" type="button">+5°</button>
+            <button id="bldReset" type="button">Reset</button>
+          </div>
+          <div class="builder-mode-tools" role="group" aria-label="Builder editing mode">
+            <button id="bldMoveMode" class="active" type="button" aria-pressed="true">Move <kbd>M</kbd></button>
+            <button id="bldRotateMode" type="button" aria-pressed="false">Rotate <kbd>R</kbd></button>
+            <button id="bldResizeMode" type="button" aria-pressed="false">Resize <kbd>E</kbd></button>
+          </div>
+          <p class="hint">Choose a mode, then drag the selected part in the preview. Resize scales horizontally and vertically from the drag start point.</p>
+        </section>
+
         <!-- PANEL 1 — SVG Shapes (independent scrolling) -->
         <details class="builder-panel builder-panel-collapsible" open>
           <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">SVG Shapes</h3></summary>
