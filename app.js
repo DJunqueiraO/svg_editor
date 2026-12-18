@@ -1197,8 +1197,12 @@ async function pixelizeSvg(){
  const button=$("pixelizeButton"),status=$("bldStatus");
  if(!svg){status.textContent="Load an SVG before using Pixelize.";return}
  const grid=Number($("pixelizeGridSize").value),vb=viewBoxOf();
+ const colorIntensity=Number($("pixelizeColorTolerance").value);
  if(!Number.isFinite(grid)||grid<0.1||grid>1024){
    status.textContent="Grid cell size must be between 0.1 and 1024 SVG units.";return;
+ }
+ if(!Number.isFinite(colorIntensity)||colorIntensity<0||colorIntensity>100){
+   status.textContent="Color merge intensity must be between 0 and 100.";return;
  }
  if(!vb){status.textContent="Pixelize requires a valid SVG viewBox.";return}
  const columns=Math.ceil(vb.w/grid),rows=Math.ceil(vb.h/grid);
@@ -1227,18 +1231,63 @@ async function pixelizeSvg(){
    context.clearRect(0,0,columns,rows);
    context.drawImage(image,0,0,vb.w/grid,vb.h/grid);
    const pixels=context.getImageData(0,0,columns,rows).data;
+   const colorMap=new Map(),colorCounts=new Map(),tolerance=colorIntensity;
+   if(tolerance>0){
+     for(let i=0;i<pixels.length;i+=4){
+       if(pixels[i+3]===0)continue;
+       const key=`${pixels[i]},${pixels[i+1]},${pixels[i+2]},${pixels[i+3]}`;
+       colorCounts.set(key,(colorCounts.get(key)||0)+1);
+       if(colorCounts.size>100000)throw new Error("Too many distinct colors to merge safely. Increase the grid cell size.");
+     }
+     const toLab=([r,g,b])=>{
+       const linear=value=>{value/=255;return value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4};
+       r=linear(r);g=linear(g);b=linear(b);
+       const x=(r*0.4124564+g*0.3575761+b*0.1804375)/0.95047;
+       const y=(r*0.2126729+g*0.7151522+b*0.072175)/1;
+       const z=(r*0.0193339+g*0.119192+b*0.9503041)/1.08883;
+       const f=value=>value>0.008856?Math.cbrt(value):7.787037*value+16/116;
+       const fx=f(x),fy=f(y),fz=f(z);
+       return[116*fy-16,500*(fx-fy),200*(fy-fz)];
+     };
+     const buckets=new Map(),bucketSize=tolerance;
+     [...colorCounts].sort((a,b)=>b[1]-a[1]).forEach(([key])=>{
+       const [r,g,b,a]=key.split(",").map(Number),lab=toLab([r,g,b]);
+       const cell=lab.map(value=>Math.floor(value/bucketSize)),alpha=a;
+       let closest=null,bestDistance=tolerance;
+       for(let dl=-1;dl<=1;dl++)for(let da=-1;da<=1;da++)for(let db=-1;db<=1;db++){
+         const candidates=buckets.get(`${alpha}:${cell[0]+dl}:${cell[1]+da}:${cell[2]+db}`)||[];
+         candidates.forEach(candidate=>{
+           const distance=Math.hypot(lab[0]-candidate.lab[0],lab[1]-candidate.lab[1],lab[2]-candidate.lab[2]);
+           if(distance<=bestDistance){closest=candidate;bestDistance=distance}
+         });
+       }
+       if(closest)colorMap.set(key,closest.rgb);
+       else{
+         const representative={rgb:[r,g,b],lab};
+         const bucketKey=`${alpha}:${cell[0]}:${cell[1]}:${cell[2]}`;
+         if(!buckets.has(bucketKey))buckets.set(bucketKey,[]);
+         buckets.get(bucketKey).push(representative);
+         colorMap.set(key,representative.rgb);
+       }
+     });
+   }
    const rectangles=[],active=new Map();
    for(let y=0;y<rows;y++){
      const next=new Map(),rowTop=vb.y+y*grid,rowBottom=Math.min(vb.y+(y+1)*grid,vb.y+vb.h);
      let x=0;
      while(x<columns){
-       const offset=(y*columns+x)*4,r=pixels[offset],g=pixels[offset+1],b=pixels[offset+2],a=pixels[offset+3];
+       const offset=(y*columns+x)*4,a=pixels[offset+3];
        if(a===0){x++;continue}
-       const start=x,color=`${r},${g},${b},${a}`;
+       const start=x,colorKey=`${pixels[offset]},${pixels[offset+1]},${pixels[offset+2]},${a}`;
+       const [r,g,b]=colorMap.get(colorKey)||[pixels[offset],pixels[offset+1],pixels[offset+2]];
+       const color=`${r},${g},${b},${a}`;
        x++;
        while(x<columns){
          const i=(y*columns+x)*4;
-         if(pixels[i]!==r||pixels[i+1]!==g||pixels[i+2]!==b||pixels[i+3]!==a)break;
+         if(pixels[i+3]!==a)break;
+         const nextKey=`${pixels[i]},${pixels[i+1]},${pixels[i+2]},${a}`;
+         const [nextR,nextG,nextB]=colorMap.get(nextKey)||[pixels[i],pixels[i+1],pixels[i+2]];
+         if(nextR!==r||nextG!==g||nextB!==b)break;
          x++;
        }
        const end=x,key=`${start}:${end}:${color}`,rectangle=active.get(key);
@@ -1269,7 +1318,7 @@ async function pixelizeSvg(){
    svg.replaceChildren(...preserved,outputGroup);
    selected=[];prepareDrawableElements(svg);buildTree();refreshViewBoxOverlay();saveHistory();
    const reduction=originalCount?Math.round((1-rectangles.length/originalCount)*100):0;
-   status.textContent=`Pixelized: ${originalCount} elements to ${rectangles.length} rectangles (${reduction}% fewer).`;
+   status.textContent=`Pixelized: ${originalCount} elements to ${rectangles.length} rectangles (${reduction}% fewer; color merge ${colorIntensity}%).`;
  }catch(error){
    status.textContent=`Pixelize failed: ${error.message}`;
  }finally{
@@ -1278,6 +1327,9 @@ async function pixelizeSvg(){
  }
 }
 $("pixelizeButton").addEventListener("click",pixelizeSvg);
+$("pixelizeColorTolerance").addEventListener("input",event=>{
+ $("pixelizeColorToleranceOut").textContent=event.target.value;
+});
 
 // Builder wiring
 document.querySelectorAll('[data-shape]').forEach(btn=>{

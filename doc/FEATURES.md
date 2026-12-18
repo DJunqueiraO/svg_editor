@@ -26,7 +26,7 @@
 - **SVG Shapes**: buttons insert `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, or `g` at the center of the `viewBox`. When an element is selected, insertion may occur inside its group.
 - Tools can add reusable resources inside `defs`.
 - A dedicated Path Cutter panel provides path editing tools.
-- **Pixelize** rasterizes the visible composition at the configured grid cell size and replaces it with merged, grid-aligned rectangles. It preserves transparency and the `viewBox`, but flattens the original layers, shapes, and effects; use Undo to restore the previous SVG.
+- **Pixelize** rasterizes the visible composition at the configured grid cell size and replaces it with merged, grid-aligned rectangles. Its 0–100% color tolerance merges perceptually similar colors using CIELAB distance while keeping transparency levels separate. It preserves the `viewBox`, but flattens the original layers, shapes, and effects; use Undo to restore the previous SVG.
 
 ## Clip paths
 
