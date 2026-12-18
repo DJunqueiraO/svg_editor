@@ -23,7 +23,7 @@
 
 ## Builder mode
 
-- **SVG Shapes**: buttons insert `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, or `g` at the center of the `viewBox`. When an element is selected, insertion may occur inside its group.
+- **SVG Shapes**: buttons insert `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, or `g` as new top-level SVG elements at the center of the `viewBox`, independently of the current selection.
 - Tools can add reusable resources inside `defs`.
 - A dedicated Path Cutter panel provides path editing tools.
 - Builder includes the Visual mode's **Selected Part** controls for rotation and reset, plus synchronized **Move**, **Rotate**, and **Resize** tools. Drag a part in the preview to move or rotate it; in Resize mode, drag from the part to scale it horizontally and vertically. `M`, `R`, and `E` select Move, Rotate, and Resize.

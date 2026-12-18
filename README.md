@@ -61,6 +61,7 @@ The editor wraps each selectable vector element in an SVG transform group. The o
 ## Keyboard shortcuts and navigation
 
 - `Ctrl+C`: copy selected parts; `Ctrl+V`: duplicate/paste; `Ctrl+Z`: undo; `Ctrl+Y`: redo; `Ctrl+A`: select all elements; `Esc`: clear the selection.
+- Pasting clones the selected part's top-level SVG child (including its parent groups and descendants), inserts the clone outside that original hierarchy at the root beside it, and selects the copied part.
 - Mouse wheel: scroll vertically; `Shift` + wheel: scroll horizontally; `Ctrl` + wheel: zoom.
 - The parts list is a hierarchical tree based on the SVG group structure, with expand/collapse controls.
 - `run.py` forces the GTK backend (`webview.start(gui="gtk")`) and does not try to initialize Qt. Gio warnings about `.desktop` files without permissions are system-environment warnings and do not prevent the window from working if the process exits with code 0.

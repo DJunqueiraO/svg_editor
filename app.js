@@ -332,27 +332,54 @@ function changeZOrder(direction){
 }
 
 function copySelection(){
- clipboard=topSelectedWrappers().map(wrapper=>({
-   node:wrapper.cloneNode(true),
-   parent:wrapper.parentElement,
-   insertBefore:wrapper.nextSibling
+ const copiedGroups=new Map();
+ topSelectedWrappers().forEach(wrapper=>{
+   let container=wrapper;
+   while(container.parentElement&&container.parentElement!==svg)container=container.parentElement;
+   let item=copiedGroups.get(container);
+   if(!item){
+     item={node:container.cloneNode(true),source:container,selectedKeys:[]};
+     copiedGroups.set(container,item);
+   }
+   const key=wrapper.firstElementChild?.getAttribute("data-editor-key");
+   if(key)item.selectedKeys.push(key);
+ });
+ clipboard=[...copiedGroups.values()];
+}
+function makeCloneIdsUnique(root){
+ const existing=new Set([...svg.querySelectorAll("[id]")].map(element=>element.id));
+ const replacements=new Map();
+ [...(root.matches("[id]")?[root]:[]),...root.querySelectorAll("[id]")].forEach(element=>{
+   const oldId=element.id;
+   if(!oldId)return;
+   let nextId=oldId,suffix=2;
+   while(existing.has(nextId))nextId=`${oldId}_${suffix++}`;
+   existing.add(nextId);
+   if(nextId!==oldId){element.id=nextId;replacements.set(oldId,nextId)}
+ });
+ if(!replacements.size)return;
+ const nodes=[root,...root.querySelectorAll("*")];
+ nodes.forEach(element=>[...element.attributes].forEach(attribute=>{
+   let value=attribute.value;
+   if(value.startsWith("#")&&replacements.has(value.slice(1)))value="#"+replacements.get(value.slice(1));
+   value=value.replace(/url\(#([^)]+)\)/g,(match,id)=>replacements.has(id)?`url(#${replacements.get(id)})`:match);
+   if(["aria-labelledby","aria-describedby"].includes(attribute.name)){
+     value=value.split(/\s+/).map(id=>replacements.get(id)||id).join(" ");
+   }
+   if(value!==attribute.value)element.setAttribute(attribute.name,value);
  }));
 }
 function pasteSelection(){
  if(!svg||!clipboard.length)return;
  selected=[];
- clipboard.forEach(({node,parent:originalParent,insertBefore})=>{
+ clipboard.forEach(({node,source,selectedKeys})=>{
    const clone=node.cloneNode(true);
    clone.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
+   const selectedClones=selectedKeys.map(key=>[...clone.querySelectorAll("[data-editor-key]")].find(element=>element.getAttribute("data-editor-key")===key)).filter(Boolean);
+   makeCloneIdsUnique(clone);
    assignNewKeys(clone);
-   const parent=originalParent?.isConnected&&svg.contains(originalParent)?originalParent:svg;
-   parent.insertBefore(clone,insertBefore?.parentElement===parent?insertBefore:null);
-   const el=clone.querySelector("[data-editor-key]");
-   if(el){
-     clone.dataset.tx=String((+clone.dataset.tx||0)+20);
-     clone.dataset.ty=String((+clone.dataset.ty||0)+20);
-     renderTransform(el);selected.push(el);
-   }
+   svg.insertBefore(clone,source?.parentElement===svg?source.nextSibling:null);
+   selected.push(...selectedClones);
  });
  buildTree();selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();saveHistory();
 }
@@ -1252,15 +1279,7 @@ function bldInsertShape(kind){
   else if(kind==='image'){ el=document.createElementNS(NS,'image'); el.setAttribute('x',cx-40); el.setAttribute('y',cy-30); el.setAttribute('width',80); el.setAttribute('height',60); el.setAttribute('href',''); }
   else if(kind==='g'){ el=document.createElementNS(NS,'g'); }
   if(!el) return;
-  // Insert into selected group if applicable, else into svg root
-  let parent = svg;
-  if(selected.length===1){
-    const w = wrapperOf(selected[0]);
-    const child = w?.firstElementChild;
-    if(child && child.tagName && child.tagName.toLowerCase()==='g') parent = child;
-    else parent = w?.parentElement || svg;
-  }
-  parent.appendChild(el);
+  const parent=svg;
   // Wrap drawable elements for Visual manipulation
   if(el.matches && el.matches(drawable)){
     const key='part-'+(++keyCounter);
