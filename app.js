@@ -1280,6 +1280,7 @@ function bldInsertShape(kind){
   else if(kind==='g'){ el=document.createElementNS(NS,'g'); }
   if(!el) return;
   const parent=svg;
+  parent.appendChild(el);
   // Wrap drawable elements for Visual manipulation
   if(el.matches && el.matches(drawable)){
     const key='part-'+(++keyCounter);
@@ -1290,12 +1291,13 @@ function bldInsertShape(kind){
     el.setAttribute('data-editor-key',key);
     wrapper.dataset.tx='0'; wrapper.dataset.ty='0'; wrapper.dataset.angle='0';wrapper.dataset.sx='1';wrapper.dataset.sy='1';
     wrapper.dataset.label = labelFor(el, keyCounter);
+    selected=[el];
   }
   saveHistory();
   syncBuilderFromSvg();
   if(codeEnabled && !codeDirty) syncCodeFromVisual();
   const st=$("bldStatus"); if(st) st.textContent = `Inserted: ${kind}`;
-  buildTree();
+  buildTree();selected.forEach(element=>element.classList.add("editor-selected"));updateTreeSelection();
 }
 
 async function pixelizeSvg(){
