@@ -48,6 +48,8 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 5. In **Z-order**, use **Raise/Lower** to move one layer, or **Bring to front/Send to back** to move it to the top or bottom. To place a hand over a thigh, select the `lefthand` group in the tree (not an inner path) and choose **Bring to front**.
 6. Click **Save**. In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If the browser does not support a save dialog, the file is downloaded as `edited_artwork.svg`.
 
+In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pixelize SVG** to rasterize the visible composition into merged rectangles. The operation preserves the `viewBox` and transparency, but flattens the original layers and effects; use `Ctrl+Z` to undo it.
+
 The **Animations** button in the Visual panel toggles SVG SMIL and CSS animations. Its green light means animations are enabled; the dimmed state means they are paused. The setting also applies to SVGs loaded later.
 
 The dashed blue frame shows the document's `viewBox` (the SVG's visible bounds, such as `0 0 78 143`) with an overlaid label. Drag the corner and edge handles to resize it; drag the center handle to reposition it. Enter precise Min X, Min Y, Width, and Height values in the sidebar's **SVG Dimensions (viewBox)** fields. SVGs without a `viewBox` get one calculated from their content when loaded. These edits are undoable with `Ctrl+Z`/`Ctrl+Y`, appear in the Code panel, and are included when saved. The frame and handles are never exported.

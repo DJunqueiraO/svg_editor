@@ -154,6 +154,7 @@ function loadSvg(source,{preserveViewport=false}={}){
  prepareDrawableElements(svg);
  viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
  buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyIndex=-1;saveHistory();
+ $("pixelizeButton").disabled=false;
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
  if(builderEnabled){
    const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
@@ -1143,6 +1144,7 @@ document.addEventListener("keyup",e=>{if(nudgePending&&["ArrowLeft","ArrowRight"
 function syncBuilderFromSvg(){
   const bc=$("bldCanvas"); if(!bc||!svg) return;
   if(svg.parentElement !== bc){ $("canvas")?.replaceChildren(); bc.replaceChildren(svg); }
+  $("pixelizeButton").disabled=false;
   const st=$("bldStatus"); if(st) st.textContent="Builder: SVG loaded.";
 }
 function getVBCenter(){
@@ -1190,6 +1192,93 @@ function bldInsertShape(kind){
   const st=$("bldStatus"); if(st) st.textContent = `Inserted: ${kind}`;
   buildTree();
 }
+
+async function pixelizeSvg(){
+ const button=$("pixelizeButton"),status=$("bldStatus");
+ if(!svg){status.textContent="Load an SVG before using Pixelize.";return}
+ const grid=Number($("pixelizeGridSize").value),vb=viewBoxOf();
+ if(!Number.isFinite(grid)||grid<0.1||grid>1024){
+   status.textContent="Grid cell size must be between 0.1 and 1024 SVG units.";return;
+ }
+ if(!vb){status.textContent="Pixelize requires a valid SVG viewBox.";return}
+ const columns=Math.ceil(vb.w/grid),rows=Math.ceil(vb.h/grid);
+ if(!columns||!rows||columns>8192||rows>8192||columns*rows>2000000){
+   status.textContent="Grid is too detailed to process. Increase the cell size.";return;
+ }
+ const originalCount=svg.querySelectorAll("[data-editor-wrapper]").length;
+ button.disabled=true;status.textContent="Pixelizing SVG…";
+ let objectUrl="";
+ try{
+   const renderDocument=new DOMParser().parseFromString(serializeSvg(),"image/svg+xml");
+   renderDocument.documentElement.setAttribute("width",String(vb.w));
+   renderDocument.documentElement.setAttribute("height",String(vb.h));
+   const blob=new Blob([new XMLSerializer().serializeToString(renderDocument.documentElement)],{type:"image/svg+xml;charset=utf-8"});
+   objectUrl=URL.createObjectURL(blob);
+   const image=new Image();
+   await new Promise((resolve,reject)=>{
+     image.onload=resolve;
+     image.onerror=()=>reject(new Error("The SVG could not be rasterized. It may contain unsupported external resources."));
+     image.src=objectUrl;
+   });
+   const canvas=document.createElement("canvas");
+   canvas.width=columns;canvas.height=rows;
+   const context=canvas.getContext("2d",{willReadFrequently:true});
+   if(!context)throw new Error("The browser could not create a rasterization canvas.");
+   context.clearRect(0,0,columns,rows);
+   context.drawImage(image,0,0,vb.w/grid,vb.h/grid);
+   const pixels=context.getImageData(0,0,columns,rows).data;
+   const rectangles=[],active=new Map();
+   for(let y=0;y<rows;y++){
+     const next=new Map(),rowTop=vb.y+y*grid,rowBottom=Math.min(vb.y+(y+1)*grid,vb.y+vb.h);
+     let x=0;
+     while(x<columns){
+       const offset=(y*columns+x)*4,r=pixels[offset],g=pixels[offset+1],b=pixels[offset+2],a=pixels[offset+3];
+       if(a===0){x++;continue}
+       const start=x,color=`${r},${g},${b},${a}`;
+       x++;
+       while(x<columns){
+         const i=(y*columns+x)*4;
+         if(pixels[i]!==r||pixels[i+1]!==g||pixels[i+2]!==b||pixels[i+3]!==a)break;
+         x++;
+       }
+       const end=x,key=`${start}:${end}:${color}`,rectangle=active.get(key);
+       if(rectangle){rectangle.height=rowBottom-rectangle.y;next.set(key,rectangle)}
+       else next.set(key,{
+         x:vb.x+start*grid,y:rowTop,width:Math.min(vb.x+end*grid,vb.x+vb.w)-(vb.x+start*grid),
+         height:rowBottom-rowTop,r,g,b,a
+       });
+       if(rectangles.length+next.size>100000)throw new Error("This grid would create too many rectangles. Increase the cell size.");
+     }
+     active.forEach((rectangle,key)=>{if(!next.has(key))rectangles.push(rectangle)});
+     active.clear();next.forEach((rectangle,key)=>active.set(key,rectangle));
+   }
+   active.forEach(rectangle=>rectangles.push(rectangle));
+   const outputGroup=document.createElementNS(NS,"g");
+   outputGroup.setAttribute("id","pixelized");
+   rectangles.forEach(rectangle=>{
+     const element=document.createElementNS(NS,"rect");
+     element.setAttribute("x",String(round2(rectangle.x)));
+     element.setAttribute("y",String(round2(rectangle.y)));
+     element.setAttribute("width",String(round2(rectangle.width)));
+     element.setAttribute("height",String(round2(rectangle.height)));
+     element.setAttribute("fill",`#${[rectangle.r,rectangle.g,rectangle.b].map(value=>value.toString(16).padStart(2,"0")).join("")}`);
+     if(rectangle.a<255)element.setAttribute("fill-opacity",String(round2(rectangle.a/255)));
+     outputGroup.appendChild(element);
+   });
+   const preserved=[...svg.children].filter(element=>["title","desc","metadata"].includes(element.localName));
+   svg.replaceChildren(...preserved,outputGroup);
+   selected=[];prepareDrawableElements(svg);buildTree();refreshViewBoxOverlay();saveHistory();
+   const reduction=originalCount?Math.round((1-rectangles.length/originalCount)*100):0;
+   status.textContent=`Pixelized: ${originalCount} elements to ${rectangles.length} rectangles (${reduction}% fewer).`;
+ }catch(error){
+   status.textContent=`Pixelize failed: ${error.message}`;
+ }finally{
+   if(objectUrl)URL.revokeObjectURL(objectUrl);
+   button.disabled=!svg;
+ }
+}
+$("pixelizeButton").addEventListener("click",pixelizeSvg);
+
 // Builder wiring
 document.querySelectorAll('[data-shape]').forEach(btn=>{
   btn.addEventListener('click',()=> bldInsertShape(btn.getAttribute('data-shape')));

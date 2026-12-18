@@ -181,6 +181,10 @@ main.split-view .code-status{font-size:10px}
 .pathcutter-shape-btn{width:34px;height:30px;display:grid;place-items:center;background:#292e37;border:1px solid #505662;border-radius:5px;color:#dce2eb;cursor:pointer}
 .pathcutter-shape-btn:hover{background:#3b4655;border-color:#5a9bd5}
 .pathcutter-shape-btn.active{background:#26435b;border-color:#42a5e8;color:#9fe8ff}
+.pixelize-controls label{display:block;margin:8px 0 4px;font-size:12px;color:#dce2eb}
+.pixelize-controls input{width:100%;box-sizing:border-box}
+.pixelize-button{justify-content:center;width:100%;margin-top:8px}
+.pixelize-button:disabled{opacity:.55;cursor:not-allowed}
 
 /* Main builder area */
 .builder-main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#141618}
