@@ -48,6 +48,10 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 5. In **Z-order**, use **Raise/Lower** to move one layer, or **Bring to front/Send to back** to move it to the top or bottom. To place a hand over a thigh, select the `lefthand` group in the tree (not an inner path) and choose **Bring to front**.
 6. Click **Save**. In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If the browser does not support a save dialog, the file is downloaded as `edited_artwork.svg`.
 
+In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pixelize SVG** to rasterize the visible composition into merged rectangles. **Merge similar colors** controls perceptual CIELAB color tolerance from 0 (exact colors) to 100 (strong merging); transparency remains separate. The operation preserves the `viewBox`, but flattens the original layers and effects; use `Ctrl+Z` to undo it.
+
+Builder also provides **Selected Part** controls for rotation and reset. Choose **Move**, **Rotate**, or **Resize** in the sidebar and drag the selected part in the preview; Resize scales horizontally and vertically from the drag start point. `M`, `R`, and `E` select Move, Rotate, and Resize.
+
 The **Animations** button in the Visual panel toggles SVG SMIL and CSS animations. Its green light means animations are enabled; the dimmed state means they are paused. The setting also applies to SVGs loaded later.
 
 The dashed blue frame shows the document's `viewBox` (the SVG's visible bounds, such as `0 0 78 143`) with an overlaid label. Drag the corner and edge handles to resize it; drag the center handle to reposition it. Enter precise Min X, Min Y, Width, and Height values in the sidebar's **SVG Dimensions (viewBox)** fields. SVGs without a `viewBox` get one calculated from their content when loaded. These edits are undoable with `Ctrl+Z`/`Ctrl+Y`, appear in the Code panel, and are included when saved. The frame and handles are never exported.
@@ -57,6 +61,7 @@ The editor wraps each selectable vector element in an SVG transform group. The o
 ## Keyboard shortcuts and navigation
 
 - `Ctrl+C`: copy selected parts; `Ctrl+V`: duplicate/paste; `Ctrl+Z`: undo; `Ctrl+Y`: redo; `Ctrl+A`: select all elements; `Esc`: clear the selection.
+- Pasting clones the selected part's top-level SVG child (including its parent groups and descendants), inserts the clone outside that original hierarchy at the root beside it, and selects the copied part.
 - Mouse wheel: scroll vertically; `Shift` + wheel: scroll horizontally; `Ctrl` + wheel: zoom.
 - The parts list is a hierarchical tree based on the SVG group structure, with expand/collapse controls.
 - `run.py` forces the GTK backend (`webview.start(gui="gtk")`) and does not try to initialize Qt. Gio warnings about `.desktop` files without permissions are system-environment warnings and do not prevent the window from working if the process exits with code 0.
@@ -74,6 +79,7 @@ When both panels are open, valid code edits automatically update the visual prev
 ### Visual mode shortcuts
 
 - `M`: enable Move mode; `R`: enable Rotate mode.
+- In Builder, `E` enables Resize mode.
 - `[` / `]`: lower / raise in Z-order; `Shift` + `[` / `]`: send to back / bring to front.
 - Arrow keys: move the selection by 1 unit; `Shift` + arrow keys: move by 10 units.
 - `Alt` + Left/Right: rotate by 1°; `Alt` + `Shift` + Left/Right: rotate by 5°.
