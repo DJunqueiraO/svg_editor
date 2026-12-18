@@ -32,6 +32,7 @@
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo/redo in the code editor history |
 | `Ctrl+S` | Export |
 | `Ctrl+Shift+F` | Format SVG code |
+| `Ctrl+/` | Toggle XML comment on the selected lines or current line |
 | `Ctrl+F` | Open find and replace; `Enter` / `Shift+Enter` navigates results; use **Replace** or **Replace All** to change text |
 | `Ctrl+A` | Select all |
 | `Tab` | Insert spaces |

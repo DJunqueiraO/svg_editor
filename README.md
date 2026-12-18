@@ -95,6 +95,7 @@ Editing shortcuts are disabled when a text field or the Code editor has focus.
 - With Visual and Code open together, valid code edits automatically update the preview.
 - Visual edits synchronize to Code while moving or rotating and after completed operations.
 - The Code editor has its own edit history: `Ctrl+Z` undoes, and `Ctrl+Y` or `Ctrl+Shift+Z` redoes.
+- `Ctrl+/` toggles XML comments (`<!-- ... -->`) on the selected lines or the current line.
 - `Ctrl+A` selects all code; `Ctrl+S` saves the SVG; `Ctrl+Enter` applies the code explicitly.
 - The preview updates after a short delay to avoid rebuilding the SVG on every keystroke.
 

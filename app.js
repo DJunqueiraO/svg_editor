@@ -1116,8 +1116,55 @@ function formatSvgSource(source){
  });
  return parts.join("\n");
 }
+function toggleCodeComment(editor){
+ const source=editor.value,start=editor.selectionStart,end=editor.selectionEnd;
+ const blockStart=source.lastIndexOf("\n",Math.max(0,start-1))+1;
+ const selectionEndForLine=end>start&&source[end-1]==="\n"?end-1:end;
+ let blockEnd=source.indexOf("\n",selectionEndForLine);
+ if(blockEnd<0)blockEnd=source.length;else blockEnd++;
+ const block=source.slice(blockStart,blockEnd),lineEnding=block.endsWith("\n")?"\n":"";
+ const content=lineEnding?block.slice(0,-1):block;
+ const trimmed=content.trim();
+ let replacement,selectionStart,selectionEnd;
+ const multilineMatch=/^(\s*)<!--\n([\s\S]*?)\n\1-->$/.exec(content);
+ const inlineMatch=/^(\s*)<!-- ([\s\S]*?) -->(\s*)$/.exec(content);
+ if(multilineMatch){
+   replacement=multilineMatch[2]+lineEnding;
+   selectionStart=blockStart+multilineMatch[1].length;
+   selectionEnd=selectionStart+multilineMatch[2].length;
+ }else if(inlineMatch){
+   replacement=inlineMatch[1]+inlineMatch[2]+inlineMatch[3]+lineEnding;
+   selectionStart=blockStart+inlineMatch[1].length;
+   selectionEnd=selectionStart+inlineMatch[2].length;
+ }else{
+   if(!trimmed)return;
+   if(content.includes("--")){
+     $("codeStatus").textContent="Cannot comment this selection: XML comments cannot contain '--'.";
+     return;
+   }
+   const indent=content.match(/^\s*/)?.[0]||"";
+   const selectedContent=content.slice(indent.length);
+   if(selectedContent.includes("\n")){
+     replacement=`${indent}<!--\n${selectedContent}\n${indent}-->${lineEnding}`;
+     selectionStart=blockStart+indent.length;
+     selectionEnd=selectionStart+selectedContent.length;
+   }else{
+     replacement=`${indent}<!-- ${selectedContent} -->${lineEnding}`;
+     selectionStart=blockStart+indent.length+5;
+     selectionEnd=selectionStart+selectedContent.length;
+   }
+ }
+ editor.setRangeText(replacement,blockStart,blockEnd,"select");
+ editor.dispatchEvent(new Event("input",{bubbles:true}));
+ editor.setSelectionRange(selectionStart,selectionEnd);
+ editor.focus();
+ $("codeStatus").textContent=trimmed.startsWith("<!--")?"SVG comment removed.":"SVG comment added.";
+}
 $("codeEditor").addEventListener("keydown",e=>{
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+ if(mod&&key==="/"){
+   e.preventDefault();toggleCodeComment(e.target);return;
+ }
  if(mod&&!e.shiftKey&&key==="f"){
    e.preventDefault();openCodeFind();return;
  }
