@@ -41,7 +41,7 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 
 ## Usage
 
-1. Click **Load** and choose an SVG or a PNG, JPEG, WebP, BMP, or TIFF image. Raster images are automatically vectorized into an editable SVG.
+1. In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to both **Load** and **Import**. Vectorized raster images are traced into editable shapes; Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The pixel rectangles are grouped as one selectable part.
 2. Select a part from the layer tree or click it directly.
 3. Use **Move** and drag the part to reposition it.
 4. Use **Rotate** and drag around the part's center, or adjust the rotation slider.

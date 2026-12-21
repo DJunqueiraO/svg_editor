@@ -168,6 +168,7 @@ function prepareDrawableElements(root){
  const elements=[...(root.matches?.(drawable)?[root]:[]),...root.querySelectorAll(drawable)].filter(el=>{
    if(el.closest("[data-editor-wrapper]"))return false;
    if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return false;
+   if(el.closest("[data-pixelized-image]")&&!el.hasAttribute("data-pixelized-image"))return false;
    if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return false;
    return true;
  });
@@ -177,6 +178,23 @@ function prepareDrawableElements(root){
    el.setAttribute("data-editor-key",key);wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.sx="1";wrapper.dataset.sy="1";wrapper.dataset.label=labelFor(el,i);
  });
 }
+function imageConversionStrategy(){
+ return document.querySelector('input[name="imageConversionStrategy"]:checked')?.value==="pixelized"?"pixelized":"vectorized";
+}
+const settingsDialog=$("settingsDialog");
+$("settings").onclick=()=>settingsDialog.showModal();
+try{
+ const savedStrategy=localStorage.getItem("imageConversionStrategy");
+ if(["vectorized","pixelized"].includes(savedStrategy)){
+   document.querySelector(`input[name="imageConversionStrategy"][value="${savedStrategy}"]`).checked=true;
+ }
+}catch(error){
+ console.warn("Could not read image conversion settings:",error);
+}
+document.querySelectorAll('input[name="imageConversionStrategy"]').forEach(input=>input.addEventListener("change",()=>{
+ try{localStorage.setItem("imageConversionStrategy",input.value)}
+ catch(error){console.warn("Could not save image conversion settings:",error)}
+}));
 function importGroupId(fileName){
  const base=fileName.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"_");
  let id=/^[A-Za-z_]/.test(base)?base:`import_${base||"file"}`;
@@ -400,7 +418,7 @@ function resetSelectionTransforms(){
  saveHistory();updateTreeSelection();
 }
 $("reset").onclick=resetSelectionTransforms;$("bldReset").onclick=resetSelectionTransforms;
-async function importSelectedFile(f){
+async function importSelectedFile(f,imageMode="vectorized"){
  const extension=f.name.split(".").pop().toLowerCase();
  if(extension==="svg"||f.type==="image/svg+xml"){
    return importSvg(await f.text(),f.name);
@@ -419,11 +437,11 @@ async function importSelectedFile(f){
  });
  const imageData=String(dataUrl).split(",")[1];
  if(!imageData)throw new Error("Could not read the selected image data.");
- const result=await window.pywebview.api.vectorize_image(imageData,f.name);
+ const result=await window.pywebview.api.vectorize_image(imageData,f.name,imageMode);
  if(!result?.svg)throw new Error(result?.error||"The converter did not return an SVG.");
  return importSvg(result.svg,f.name);
 }
-async function handleSelectedFile(e,importOnly){
+async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
  const files=[...e.target.files];if(!files.length)return;
  try{
    if(importOnly){
@@ -432,7 +450,7 @@ async function handleSelectedFile(e,importOnly){
      let imported=0;const failures=[];
      for(const file of files){
        try{
-         if(await importSelectedFile(file))imported++;
+         if(await importSelectedFile(file,imageMode))imported++;
        }catch(error){
          failures.push(`${file.name}: ${error?.message||String(error)}`);
        }
@@ -457,7 +475,7 @@ async function handleSelectedFile(e,importOnly){
      alert("Image-to-SVG conversion requires the desktop app. Launch it with ./executar.sh.");
      return;
    }
-   $("codeStatus").textContent="Vectorizing image...";
+   $("codeStatus").textContent=imageMode==="pixelized"?"Pixelizing image...":"Vectorizing image...";
    const dataUrl=await new Promise((resolve,reject)=>{
      const reader=new FileReader();
      reader.onload=()=>resolve(reader.result);
@@ -466,20 +484,20 @@ async function handleSelectedFile(e,importOnly){
    });
    const imageData=String(dataUrl).split(",")[1];
    if(!imageData)throw new Error("Could not read the selected image data.");
-   const result=await window.pywebview.api.vectorize_image(imageData,f.name);
+   const result=await window.pywebview.api.vectorize_image(imageData,f.name,imageMode);
    if(!result?.svg)throw new Error(result?.error||"The converter did not return an SVG.");
    loadSvg(result.svg);
    if(codeEnabled&&!codeDirty)syncCodeFromVisual();
-   $("codeStatus").textContent="Image converted to vector SVG.";
+   $("codeStatus").textContent=imageMode==="pixelized"?"Image converted to pixel-aligned SVG.":"Image converted to vector SVG.";
  }catch(error){
    const message=error?.message||String(error);
-   $("codeStatus").textContent="Failed to load or vectorize the image.";
+   $("codeStatus").textContent="Failed to load or convert the image.";
    alert(message);
  }finally{
    e.target.value="";
  }
 }
-$("file").onchange=e=>handleSelectedFile(e,false);
+$("file").onchange=e=>handleSelectedFile(e,false,imageConversionStrategy());
 function nativeFileFromEntry(entry){
  const binary=atob(entry.data),bytes=new Uint8Array(binary.length);
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
@@ -494,11 +512,12 @@ async function openSelectedFiles(importOnly){
    return;
  }
  try{
+   const imageMode=imageConversionStrategy();
    const result=await api.open_files(importOnly?"import":"load");
    if(result?.cancelled)return;
    if(result?.error)throw new Error(result.error);
    const files=(result?.files||[]).map(nativeFileFromEntry);
-   if(files.length)await handleSelectedFile({target:{files,value:""}},importOnly);
+   if(files.length)await handleSelectedFile({target:{files,value:""}},importOnly,imageMode);
  }catch(error){
    const message=error?.message||String(error);
    $("codeStatus").textContent="Failed to open the file picker.";
@@ -507,7 +526,7 @@ async function openSelectedFiles(importOnly){
 }
 $("load").onclick=()=>openSelectedFiles(false);
 $("import").onclick=()=>openSelectedFiles(true);
-$("importFile").onchange=e=>handleSelectedFile(e,true);
+$("importFile").onchange=e=>handleSelectedFile(e,true,imageConversionStrategy());
 function vectorInUnrotatedAxes(point,center,angle){
  const radians=-angle*Math.PI/180,dx=point.x-center.x,dy=point.y-center.y;
  return{x:dx*Math.cos(radians)-dy*Math.sin(radians),y:dx*Math.sin(radians)+dy*Math.cos(radians)};

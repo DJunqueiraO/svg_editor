@@ -2,6 +2,7 @@
 """Open the SVG editor in a native window using the GTK backend."""
 import base64
 import binascii
+from io import BytesIO
 import json
 import logging
 import os
@@ -73,10 +74,13 @@ class EditorApi:
         # Allows the frontend to confirm that the bridge is available.
         return {"ready": True}
 
-    def vectorize_image(self, image_data="", filename="image.png"):
-        """Convert a raster image to vector SVG using VTracer."""
+    def vectorize_image(self, image_data="", filename="image.png", mode="vectorized"):
+        """Convert a raster image to SVG using vector tracing or pixel rectangles."""
         if not image_data:
             return {"error": "No image data was received."}
+
+        if mode not in {"vectorized", "pixelized"}:
+            return {"error": "Invalid image conversion mode."}
 
         extension = Path(filename).suffix.lower()
         if extension not in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}:
@@ -90,6 +94,73 @@ class EditorApi:
             return {"error": "The image file is empty."}
         if len(image_bytes) > 32 * 1024 * 1024:
             return {"error": "The image exceeds the 32 MB limit."}
+
+        if mode == "pixelized":
+            try:
+                from PIL import Image
+            except ImportError:
+                return {"error": "Pixelized image conversion requires Pillow. Reinstall the app dependencies."}
+
+            try:
+                with Image.open(BytesIO(image_bytes)) as image:
+                    width, height = image.size
+                    if width * height > 4_000_000:
+                        return {"error": "The image exceeds the 4 million pixel limit for pixelized SVG conversion."}
+                    rgba_image = image.convert("RGBA")
+                    pixels = rgba_image.load()
+                    rectangles = [
+                        '<svg xmlns="http://www.w3.org/2000/svg" '
+                        f'width="{width}" height="{height}" '
+                        f'viewBox="0 0 {width} {height}" shape-rendering="crispEdges">',
+                        '<g data-pixelized-image="">',
+                    ]
+                    active_rectangles = {}
+
+                    def append_rectangle(rectangle):
+                        if len(rectangles) >= 100_002:
+                            return False
+                        x, y, rect_width, rect_height, color = rectangle
+                        red, green, blue, alpha = color
+                        attributes = (
+                            f'x="{x}" y="{y}" width="{rect_width}" height="{rect_height}" '
+                            f'fill="#{red:02X}{green:02X}{blue:02X}"'
+                        )
+                        if alpha < 255:
+                            attributes += f' fill-opacity="{alpha / 255:.10g}"'
+                        rectangles.append(f"<rect {attributes}/>")
+                        return True
+
+                    for y in range(height):
+                        row_runs = {}
+                        x = 0
+                        while x < width:
+                            color = pixels[x, y]
+                            end = x + 1
+                            while end < width and pixels[end, y] == color:
+                                end += 1
+                            if color[3]:
+                                key = (x, end - x, color)
+                                row_runs[key] = (x, y, end - x, 1, color)
+                            x = end
+
+                        for key, rectangle in active_rectangles.items():
+                            if key not in row_runs and not append_rectangle(rectangle):
+                                return {"error": "The image contains too many separate pixel blocks for an editable SVG."}
+                        next_active = {}
+                        for key, rectangle in row_runs.items():
+                            if key in active_rectangles:
+                                previous = active_rectangles[key]
+                                rectangle = (*previous[:3], previous[3] + 1, previous[4])
+                            next_active[key] = rectangle
+                        active_rectangles = next_active
+
+                    for rectangle in active_rectangles.values():
+                        if not append_rectangle(rectangle):
+                            return {"error": "The image contains too many separate pixel blocks for an editable SVG."}
+                    rectangles.extend(("</g>", "</svg>"))
+                    return {"svg": "".join(rectangles)}
+            except (OSError, ValueError, RuntimeError, Image.DecompressionBombError) as exc:
+                return {"error": f"Failed to create pixelized SVG: {exc}"}
 
         try:
             import vtracer

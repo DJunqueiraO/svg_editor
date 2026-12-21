@@ -21,6 +21,18 @@ header{gap:10px}
 header strong{margin-right:8px}
 .file-actions{display:flex;align-items:center;gap:8px}
 .file-actions>button{height:36px;min-width:88px;margin:0;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap}
+.file-actions>.icon-button{width:36px;min-width:36px;padding:7px}
+.icon-button img{width:20px;height:20px;filter:brightness(0) invert(1)}
+#settingsDialog{width:min(380px,calc(100vw - 32px));padding:0;border:1px solid #505662;border-radius:8px;background:#22252b;color:#e8eaf0;box-shadow:0 16px 48px #0009}
+#settingsDialog::backdrop{background:#0009}
+#settingsDialog form{padding:18px}
+.settings-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.settings-heading h2{margin:0;font-size:17px}
+.settings-close{width:30px;height:30px;padding:0;border:0;background:transparent;color:#aeb6c4;font-size:24px;line-height:1}
+.strategy-options{display:grid;gap:12px;margin:0;padding:14px;border:1px solid #424956;border-radius:5px}
+.strategy-options legend{padding:0 5px;color:#c5cbd5}
+.strategy-options label{display:flex;align-items:center;gap:8px;margin:0;color:#e8eaf0;cursor:pointer}
+.strategy-options input{accent-color:#42a5e8}
 .canvas svg[data-editor-stop-animations],.canvas svg[data-editor-stop-animations] *{animation-play-state:paused!important}
 .animation-toggle{display:flex;align-items:center;gap:8px;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
 .animation-toggle::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:#68717e;box-shadow:0 0 0 2px #3a404a}

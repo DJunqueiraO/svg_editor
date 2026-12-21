@@ -2,8 +2,8 @@
 
 ## Load and import
 
-- **Load** replaces the current document with the selected SVG or image.
-- **Import** accepts multiple files and adds each file's content inside a `<g id="filename">` group without replacing the current root element or `viewBox`. Raster images are vectorized and grouped in the same way.
+- In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to raster images loaded or imported. Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The rectangles are grouped as one selectable part. **Load** replaces the current document.
+- **Import** accepts multiple files and adds each file's content inside a `<g id="filename">` group without replacing the current root element or `viewBox`. Raster images use the selected conversion strategy and are grouped in the same way.
 - In the desktop app, native file dialogs remember the last folders used for loading, importing, and saving, even after the app is restarted.
 - The **Animations** button in the Visual panel toggles SVG animation playback: illuminated means animations are enabled; dimmed means they are paused. The setting also applies to SVGs loaded or updated later.
 - If Code is empty on startup, a basic SVG template is created automatically.
