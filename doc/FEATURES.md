@@ -15,7 +15,7 @@
 ## Code mode
 
 - A `<textarea>` code editor with a syntax-highlighted overlay for tags, attributes, strings, and CSS inside `<style>`.
-- Live synchronization: after a short debounce, edits reload the SVG when Code is open alongside Visual or Builder.
+- Live synchronization: after a short debounce, edits reload the SVG when Code is open alongside Visual or Builder. For documents over 250,000 characters or 5,000 lines, syntax highlighting and automatic preview are paused so editing remains responsive; use **Apply Code** to update the preview.
 - `Ctrl+X` cuts the current line when there is no selection; otherwise, it performs the standard cut operation.
 - `Tab` inserts spaces.
 - `Ctrl+S` exports the SVG.

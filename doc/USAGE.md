@@ -11,7 +11,7 @@
 ## Modes (tabs)
 
 - **Visual**: edit directly on the drawing canvas (select, move, rotate, zoom/pan, and adjust the `viewBox` frame).
-- **Code**: text editor with basic syntax highlighting for SVG and embedded CSS. When both panels are active, edits synchronize with Visual/Builder after a short debounce.
+- **Code**: text editor with basic syntax highlighting for SVG and embedded CSS. For large SVGs (over 250,000 characters or 5,000 lines), highlighting and automatic preview are paused to keep editing responsive; use **Apply Code** to update Visual/Builder.
 - **Builder**: tools and shapes in a sidebar with a preview. Use it to insert elements and resources into `defs` without editing XML manually.
 
 **Code + Visual** and **Code + Builder** can be used in split view.

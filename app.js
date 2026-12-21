@@ -2,7 +2,9 @@ const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 let svg=null, selected=[], mode="move", drag=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
 let svgAnimationsStopped=false;
 let currentSaveName="edited_artwork.svg";
+let historyBytes=0,codeUndoBytes=0,codeRedoBytes=0;
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
+const MAX_HISTORY_BYTES=32*1024*1024,MAX_TREE_ROWS=200,MAX_HIGHLIGHT_CHARS=250000,MAX_HIGHLIGHT_LINES=5000;
 function svgFilenameFor(fileName){
  if(/\.svg$/i.test(fileName))return fileName;
  const stem=fileName.replace(/\.[^.]+$/,"");
@@ -141,25 +143,25 @@ function syncDimInputs(force){
  el.addEventListener("change",saveHistory);
 });
 
-function loadSvg(source,{preserveViewport=false}={}){
+function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  if(previewTimer){clearTimeout(previewTimer);previewTimer=null}
  const currentHost=svg?.parentElement||$("canvas");
  const viewport=preserveViewport?{
    zoom,panX,scrollTop:currentHost.scrollTop,scrollLeft:currentHost.scrollLeft
  }:null;
- const doc=new DOMParser().parseFromString(source,"image/svg+xml");
- if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){alert("The file is not a valid SVG.");return false}
- svg=document.importNode(doc.documentElement,true);svg.removeAttribute("width");svg.removeAttribute("height");
+ const doc=parsedDocument||new DOMParser().parseFromString(source,"image/svg+xml");
+ if(doc.documentElement?.localName==="parsererror"||doc.documentElement?.localName!=="svg"){alert("The file is not a valid SVG.");return false}
+ svg=document.adoptNode(doc.documentElement);svg.removeAttribute("width");svg.removeAttribute("height");
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
- $("canvas").replaceChildren(svg);
- applySvgAnimationStopState(svg);
  selected=[];keyCounter=0;
  if(viewport){zoom=viewport.zoom;panX=viewport.panX}
  else{zoom=1;panX=0}
- applyZoom();
  prepareDrawableElements(svg);
+ $("canvas").replaceChildren(svg);
+ applySvgAnimationStopState(svg);
+ applyZoom();
  viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
- buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyIndex=-1;saveHistory();
+ buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyBytes=0;historyIndex=-1;saveHistory();
  $("pixelizeButton").disabled=false;
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
  if(builderEnabled){
@@ -172,12 +174,13 @@ function loadSvg(source,{preserveViewport=false}={}){
  return true;
 }
 function prepareDrawableElements(root){
- const elements=[...(root.matches?.(drawable)?[root]:[]),...root.querySelectorAll(drawable)].filter(el=>{
-   if(el.closest("[data-editor-wrapper]"))return false;
-   if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return false;
-   if(el.closest("[data-pixelized-image]")&&!el.hasAttribute("data-pixelized-image"))return false;
-   if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return false;
-   return true;
+ const elements=[];
+ root.querySelectorAll(drawable).forEach(el=>{
+   if(el.closest("[data-editor-wrapper]"))return;
+   if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return;
+   if(el.closest("[data-pixelized-image]")&&!el.hasAttribute("data-pixelized-image"))return;
+   if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return;
+   elements.push(el);
  });
  elements.forEach((el,i)=>{
    const key="part-"+(++keyCounter), wrapper=document.createElementNS(NS,"g");
@@ -213,13 +216,13 @@ function importGroupId(fileName){
 function importSvg(source,fileName){
  if(!svg){alert("Load an SVG before importing.");return false}
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
- if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){
+ if(doc.documentElement?.localName==="parsererror"||doc.documentElement?.localName!=="svg"){
    throw new Error("The file is not a valid SVG.");
  }
  svg.querySelectorAll("[data-editor-overlay]").forEach(node=>node.remove());
  const group=document.createElementNS(NS,"g");
  group.setAttribute("id",importGroupId(fileName));
- [...doc.documentElement.childNodes].forEach(node=>group.appendChild(document.importNode(node,true)));
+ [...doc.documentElement.childNodes].forEach(node=>group.appendChild(document.adoptNode(node)));
  const wrapper=document.createElementNS(NS,"g"),key="part-"+(++keyCounter);
  wrapper.setAttribute("data-editor-wrapper",key);
  wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.sx="1";wrapper.dataset.sy="1";wrapper.dataset.label=group.id;
@@ -232,27 +235,38 @@ function importSvg(source,fileName){
 function directChildWrappers(node){
  return [...node.children].filter(x=>x.hasAttribute("data-editor-wrapper"));
 }
+function addTreeBranch(parent,host,offset=0){
+ const children=directChildWrappers(parent),end=Math.min(offset+MAX_TREE_ROWS,children.length);
+ children.slice(offset,end).forEach(w=>{
+   const row=document.createElement("div");row.className="tree-node";
+   const line=document.createElement("div");line.className="tree-row";line.dataset.key=w.getAttribute("data-editor-wrapper");line._wrapper=w;
+   const hasChildren=directChildWrappers(w.firstElementChild||w).length>0;
+   const toggle=document.createElement("button");toggle.className="tree-toggle";toggle.textContent=hasChildren?"▸":"·";
+   const name=document.createElement("button");name.className="tree-name";name.textContent=w.dataset.label||w.getAttribute("data-editor-wrapper");name.title=name.textContent;
+   name.onclick=e=>select(w,e.ctrlKey||e.metaKey||e.shiftKey);
+   toggle.onclick=()=>{
+     let branch=row.querySelector(":scope > .tree-children");
+     if(!branch){branch=document.createElement("div");branch.className="tree-children";row.append(branch);addTreeBranch(w.firstElementChild||w,branch)}
+     branch.hidden=!branch.hidden;toggle.textContent=branch.hidden?"▸":"▾";
+   };
+   line.append(toggle,name);row.append(line);host.append(row);
+ });
+ if(end<children.length){
+   const more=document.createElement("button");more.type="button";more.className="tree-more";
+   more.textContent=`Show next ${Math.min(MAX_TREE_ROWS,children.length-end)} (${children.length-end} remaining)`;
+   more.onclick=()=>{more.remove();addTreeBranch(parent,host,end)};
+   host.append(more);
+ }
+}
 function buildTree(){
  const box=$("parts");box.replaceChildren();
- function addBranch(parent,host){
-   directChildWrappers(parent).forEach(w=>{
-     const row=document.createElement("div");row.className="tree-node";
-     const line=document.createElement("div");line.className="tree-row";line.dataset.key=w.getAttribute("data-editor-wrapper");
-     const children=directChildWrappers(w.firstElementChild||w);
-     const toggle=document.createElement("button");toggle.className="tree-toggle";toggle.textContent=children.length?"▾":"·";
-     const name=document.createElement("button");name.className="tree-name";name.textContent=w.dataset.label||w.getAttribute("data-editor-wrapper");name.title=name.textContent;
-     name.onclick=e=>select(w,e.ctrlKey||e.metaKey||e.shiftKey);
-     toggle.onclick=()=>{const c=row.querySelector(":scope > .tree-children");if(!c)return;c.hidden=!c.hidden;toggle.textContent=c.hidden?"▸":"▾"};
-     line.append(toggle,name);row.append(line);host.append(row);
-     if(children.length){const sub=document.createElement("div");sub.className="tree-children";sub.hidden=true;toggle.textContent="▸";row.append(sub);addBranch(w.firstElementChild||w,sub)}
-   });
- }
- addBranch(svg,box);
+ addTreeBranch(svg,box);
  if(!box.children.length)box.innerHTML='<p class="muted">No drawable elements found.</p>';
  updateTreeSelection();
 }
 function updateTreeSelection(){
- document.querySelectorAll(".tree-row").forEach(row=>row.classList.toggle("selected",selected.some(el=>wrapperOf(el)?.getAttribute("data-editor-wrapper")===row.dataset.key)));
+ const selectedKeys=new Set(selected.map(el=>wrapperOf(el)?.getAttribute("data-editor-wrapper")));
+ $("parts").querySelectorAll(".tree-row").forEach(row=>row.classList.toggle("selected",selectedKeys.has(row.dataset.key)));
  const name=selected.length===0?"None":selected.length===1?(wrapperOf(selected[0]).dataset.label||"Part"):`${selected.length} parts selected`;
  $("selectedName").textContent=name;$("bldSelectedName").textContent=name;
  if(selected.length===1){
@@ -313,7 +327,18 @@ function historySnapshot(){
  overlay.forEach(n=>svg.appendChild(n));
  return snap;
 }
-function saveHistory(){if(!svg)return;const state=historySnapshot(); if(history[historyIndex]!==state){history=history.slice(0,historyIndex+1);history.push(state);if(history.length>80)history.shift();historyIndex=history.length-1;}if(codeEnabled&&!codeDirty)syncCodeFromVisual();}
+function saveHistory(){
+ if(!svg)return;
+ const state=historySnapshot();
+ if(history[historyIndex]!==state){
+   history=history.slice(0,historyIndex+1);
+   historyBytes=history.reduce((total,snapshot)=>total+snapshot.length*2,0);
+   history.push(state);historyBytes+=state.length*2;
+   while(history.length>1&&(history.length>80||historyBytes>MAX_HISTORY_BYTES))historyBytes-=history.shift().length*2;
+   historyIndex=history.length-1;
+ }
+ if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+}
 function restoreHistory(index){if(!svg||index<0||index>=history.length)return;historyIndex=index;const snap=JSON.parse(history[index]);svg.innerHTML=snap.h;if(snap.v)svg.setAttribute("viewBox",snap.v);else svg.removeAttribute("viewBox");selected=[];buildTree();refreshViewBoxOverlay();syncDimInputs(true);$("angle").value=0;$("angleOut").textContent="0°";if(codeEnabled&&!codeDirty)syncCodeFromVisual();}
 function undo(){restoreHistory(historyIndex-1)}function redo(){restoreHistory(historyIndex+1)}
 function topSelectedWrappers(){return selected.map(wrapperOf).filter((w,i,a)=>w&&!a.some(other=>other!==w&&other.contains(w)))}
@@ -737,8 +762,35 @@ $("bldCanvas").addEventListener("pointerup",e=>{
  finishPathCutter();
 });
 $("bldCanvas").addEventListener("pointercancel",()=>{pathCutterStroke=null;});
-$("expandAll").onclick=()=>document.querySelectorAll(".tree-children").forEach(x=>{x.hidden=false;x.previousElementSibling.querySelector(".tree-toggle").textContent="▾"});
-$("collapseAll").onclick=()=>document.querySelectorAll(".tree-children").forEach(x=>{x.hidden=true;x.previousElementSibling.querySelector(".tree-toggle").textContent="▸"});
+async function expandAllTree(){
+ const root=svg,parts=$("parts");
+ if(!root)return;
+ const loadAllPages=async host=>{
+  let page=0,more;
+  while((more=[...host.children].find(child=>child.classList.contains("tree-more")))){
+   more.click();
+   if(++page%5===0){await new Promise(resolve=>requestAnimationFrame(resolve));if(svg!==root)return false}
+  }
+  return true;
+ };
+ if(!await loadAllPages(parts))return;
+ const queue=[...parts.querySelectorAll(":scope > .tree-node > .tree-row")];
+ for(let index=0;index<queue.length;index++){
+  if(svg!==root)return;
+  const line=queue[index],toggle=line.querySelector(".tree-toggle");
+  if(!toggle||toggle.textContent==="·")continue;
+  const row=line.parentElement,wrapper=line._wrapper;
+  if(!wrapper)continue;
+  let branch=row.querySelector(":scope > .tree-children");
+  if(!branch){branch=document.createElement("div");branch.className="tree-children";row.append(branch);addTreeBranch(wrapper.firstElementChild||wrapper,branch)}
+  branch.hidden=false;toggle.textContent="▾";
+  if(!await loadAllPages(branch))return;
+  queue.push(...branch.querySelectorAll(":scope > .tree-node > .tree-row"));
+  if(index%100===99)await new Promise(resolve=>requestAnimationFrame(resolve));
+ }
+}
+$("expandAll").onclick=expandAllTree;
+$("collapseAll").onclick=()=>$("parts").querySelectorAll(".tree-children").forEach(branch=>{branch.hidden=true;branch.previousElementSibling.querySelector(".tree-toggle").textContent="▸"});
 document.addEventListener("keydown",e=>{
  if(!svg)return;
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase(),target=e.target;
@@ -973,9 +1025,21 @@ function highlightCssValue(val){
  out+=hlSpan("css-keyword",val.slice(last));return out;
 }
 let hlPending=false;
+function isLargeCodeDocument(source){
+ if(source.length>MAX_HIGHLIGHT_CHARS)return true;
+ let position=-1;
+ for(let line=0;line<MAX_HIGHLIGHT_LINES;line++){
+   position=source.indexOf("\n",position+1);
+   if(position<0)return false;
+ }
+ return true;
+}
 function renderCodeHighlight(){
  const editor=$("codeEditor"),layer=$("codeHighlight");
  if(!editor||!layer)return;
+ const plainText=isLargeCodeDocument(editor.value),container=editor.closest(".code-editor-wrap");
+ container.classList.toggle("plain-code-mode",plainText);
+ if(plainText){layer.replaceChildren();return}
  layer.innerHTML=highlightSvgCode(editor.value)+"\n";
 }
 function scheduleCodeHighlight(){
@@ -991,18 +1055,26 @@ $("codeEditor").addEventListener("scroll",()=>{
 let visualEnabled=true,codeEnabled=false,builderEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
 let pathCutterOn=false, pathCutterStroke=null, pathCutterShape="circle";
 let codeUndoStack=[],codeRedoStack=[],lastCodeSnapshot="",restoringCodeHistory=false;
-function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];lastCodeSnapshot=value;}
+function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];codeUndoBytes=0;codeRedoBytes=0;lastCodeSnapshot=value;}
 function recordCodeEdit(){
  const value=$("codeEditor").value;
  if(restoringCodeHistory||value===lastCodeSnapshot)return;
- codeUndoStack.push(lastCodeSnapshot);if(codeUndoStack.length>500)codeUndoStack.shift();
- codeRedoStack=[];lastCodeSnapshot=value;
+ codeUndoStack.push(lastCodeSnapshot);codeUndoBytes+=lastCodeSnapshot.length*2;
+ while(codeUndoStack.length>500||codeUndoBytes>MAX_HISTORY_BYTES)codeUndoBytes-=codeUndoStack.shift().length*2;
+ codeRedoStack=[];codeRedoBytes=0;lastCodeSnapshot=value;
 }
 function restoreCodeEdit(direction){
  const editor=$("codeEditor"),current=editor.value;
  const source=direction==="undo"?codeUndoStack:codeRedoStack,destination=direction==="undo"?codeRedoStack:codeUndoStack;
+ const sourceIsUndo=direction==="undo";
  if(!source.length)return false;
- destination.push(current);const value=source.pop();
+ destination.push(current);
+ if(sourceIsUndo)codeRedoBytes+=current.length*2;else codeUndoBytes+=current.length*2;
+ const value=source.pop();
+ if(sourceIsUndo)codeUndoBytes-=value.length*2;else codeRedoBytes-=value.length*2;
+ let destinationBytes=sourceIsUndo?codeRedoBytes:codeUndoBytes;
+ while(destination.length>500||destinationBytes>MAX_HISTORY_BYTES)destinationBytes-=destination.shift().length*2;
+ if(sourceIsUndo)codeRedoBytes=destinationBytes;else codeUndoBytes=destinationBytes;
  restoringCodeHistory=true;editor.value=value;lastCodeSnapshot=value;restoringCodeHistory=false;
  codeDirty=true;editor.dispatchEvent(new Event("input",{bubbles:true}));return true;
 }
@@ -1073,12 +1145,12 @@ function applyCode(){
  const source=$("codeEditor").value;
  if(!source.trim()){ $("codeError").textContent="Paste or type an SVG document before applying it.";return false; }
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
- const err=doc.querySelector("parsererror");
+ const err=doc.documentElement?.localName==="parsererror"?doc.documentElement:null;
  if(err||doc.documentElement?.localName!=="svg"){
    $("codeError").textContent="Invalid SVG: "+(err?.textContent?.replace(/\s+/g," ").slice(0,260)||"the document must have an <svg> root element.");
    return false;
  }
- $("codeError").textContent="";loadSvg(source);$("codeStatus").textContent="Code applied to the visual editor.";codeDirty=false;resetCodeHistory(source);return true;
+ $("codeError").textContent="";loadSvg(source,{parsedDocument:doc});$("codeStatus").textContent="Code applied to the visual editor.";codeDirty=false;resetCodeHistory(source);return true;
 }
 $("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
 const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
@@ -1090,17 +1162,22 @@ if(!svg && !$("codeEditor").value.trim()){
   if(codeEnabled) syncCodeFromVisual();
 }
 $("codeEditor").addEventListener("input",()=>{
+ const editor=$("codeEditor"),largeDocument=isLargeCodeDocument(editor.value);
  recordCodeEdit();
  codeDirty=true;$("codeStatus").textContent="Code changes pending";
  scheduleCodeHighlight();
  if(previewTimer)clearTimeout(previewTimer);
+ if(largeDocument&&(visualEnabled||builderEnabled)&&codeEnabled){
+   $("codeStatus").textContent="Large SVG: automatic preview paused. Use Apply Code to update the canvas.";
+   return;
+ }
  if((visualEnabled||builderEnabled)&&codeEnabled){
    previewTimer=setTimeout(()=>{
-     const source=$("codeEditor").value,doc=new DOMParser().parseFromString(source,"image/svg+xml"),err=doc.querySelector("parsererror");
+     const source=$("codeEditor").value,doc=new DOMParser().parseFromString(source,"image/svg+xml"),err=doc.documentElement?.localName==="parsererror"?doc.documentElement:null;
      if(err||doc.documentElement?.localName!=="svg"){$("codeStatus").textContent="Preview waiting for valid SVG";return;}
      const editor=$("codeEditor"),hadFocus=document.activeElement===editor;
      const start=editor.selectionStart,end=editor.selectionEnd,scroll=editor.scrollTop;
-     loadSvg(source,{preserveViewport:true});codeDirty=false;lastCodeSnapshot=source;
+     loadSvg(source,{preserveViewport:true,parsedDocument:doc});codeDirty=false;lastCodeSnapshot=source;
      $("codeStatus").textContent="Preview updated automatically";$("codeError").textContent="";
      if(hadFocus)editor.focus();
      editor.setSelectionRange(start,end);editor.scrollTop=scroll;
@@ -1110,7 +1187,7 @@ $("codeEditor").addEventListener("input",()=>{
 function formatSvgSource(source){
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
  const root=doc.documentElement;
- if(doc.querySelector("parsererror")||root?.localName!=="svg"){
+ if(root?.localName==="parsererror"||root?.localName!=="svg"){
    throw new Error("Invalid SVG: the document must have an <svg> root element.");
  }
  const serializer=new XMLSerializer();

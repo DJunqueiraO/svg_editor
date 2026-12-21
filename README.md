@@ -74,7 +74,7 @@ The **Visual** and **Code** buttons at the top work as independent toggles. At l
 - **Visual off / Code on:** the code editor fills the window.
 - **Visual on / Code on:** both panels appear side by side, each using half of the available width.
 
-When both panels are open, valid code edits automatically update the visual preview after a short pause. **Apply Code** and `Ctrl+Enter` can also apply changes manually. Invalid SVG does not replace the current preview. Visual edits synchronize to Code when there are no pending code changes.
+When both panels are open, valid code edits automatically update the visual preview after a short pause. For large SVGs (over 250,000 characters or 5,000 lines), syntax highlighting and automatic preview are paused to keep editing responsive; use **Apply Code** or `Ctrl+Enter` to update the canvas. Invalid SVG does not replace the current preview. Visual edits synchronize to Code when there are no pending code changes.
 
 ### Visual mode shortcuts
 

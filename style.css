@@ -3,6 +3,8 @@
 .parts{max-height:52vh;overflow:auto;display:block;padding-right:2px}
 .tree-node{display:block;margin:1px 0}.tree-row{display:flex;align-items:center;gap:4px;min-width:0;border-radius:4px;padding:4px 5px;background:#292d35}
 .tree-row:hover{background:#383e49}.tree-row.selected{background:#194b6b;outline:1px solid #398bc2}
+.tree-more{display:block;width:100%;margin:4px 0;padding:5px 8px;border-color:transparent;background:transparent;color:#9fe8ff;text-align:left;font-size:11px}
+.tree-more:hover{background:#292d35}
 .tree-toggle{width:19px;min-width:19px;padding:0;border:0;background:transparent;color:#aeb6c4;font-size:12px}
 .tree-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left;background:transparent;border:0;padding:2px;color:#dce2eb}
 .tree-children{margin-left:13px;border-left:1px solid #424956;padding-left:4px}
@@ -61,6 +63,9 @@ header strong{margin-right:8px}
 #codeEditor{color:transparent;caret-color:#e8eaf0;z-index:1;resize:none}
 #codeEditor::placeholder{color:#929ba9}
 #codeEditor::selection{background:rgba(66,165,232,.35);color:transparent}
+.code-editor-wrap.plain-code-mode #codeHighlight{display:none}
+.code-editor-wrap.plain-code-mode #codeEditor{color:#d9e2ef}
+.code-editor-wrap.plain-code-mode #codeEditor::selection{color:#fff}
 
 /* SVG/XML syntax highlighting colors */
 #codeHighlight .xml-punct{color:#8fa3bb}
