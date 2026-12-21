@@ -2,7 +2,9 @@
 
 ## Visual mode
 
-- Select elements by clicking them (`Ctrl`/`Cmd` supports multi-selection where implemented).
+- Select elements by clicking them (`Ctrl`/`Cmd` supports multi-selection where implemented); selected elements are marked with a visible white outline.
+- Select multiple parts by dragging a marquee across the canvas; drag left-to-right to fully contain parts or right-to-left to intersect them. `Shift` adds to the selection, while `Ctrl`/`Cmd` toggles parts. In the structure tree, `Shift` selects the range between the anchor and clicked part.
+- Group sibling selections into an SVG `<g>` with **Group** or `Ctrl`/`Cmd` + `G`; use **Ungroup** or `Ctrl`/`Cmd` + `Shift` + `G` to remove a group while preserving transformed positions.
 - Move and rotate selected elements using the Move/Rotate modes or keyboard shortcuts.
 - Navigate and select parts in the layer/structure tree (`#parts`).
 - Adjust rotation with the slider when applicable.

@@ -63,6 +63,7 @@ The editor wraps each selectable vector element in an SVG transform group. The o
 ## Keyboard shortcuts and navigation
 
 - `Ctrl+C`: copy selected parts; `Ctrl+V`: duplicate/paste; `Ctrl+Z`: undo; `Ctrl+Y`: redo; `Ctrl+A`: select all elements; `Esc`: clear the selection.
+- `Ctrl+G`: group selected sibling parts; `Ctrl+Shift+G`: ungroup while preserving position. In Visual/Builder, drag on empty canvas to marquee-select (left-to-right contains; right-to-left intersects), `Shift` adds to the selection, and `Ctrl`/`Cmd` toggles. In the structure tree, `Shift` selects the range between clicked parts.
 - Pasting clones the selected part's top-level SVG child (including its parent groups and descendants), inserts the clone outside that original hierarchy at the root beside it, and selects the copied part.
 - Mouse wheel: scroll vertically; `Shift` + wheel: scroll horizontally; `Ctrl` + wheel: zoom.
 - The parts list is a hierarchical tree based on the SVG group structure, with expand/collapse controls.

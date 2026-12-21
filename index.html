@@ -45,6 +45,8 @@
       <div class="tree-toolbar"><button id="expandAll">Expand All</button><button id="collapseAll">Collapse All</button></div>
       <div id="parts" class="parts"><p class="muted">Load an SVG file.</p></div>
       <hr><h3>Selected Part</h3><div id="selectedName" class="selected">None</div>
+      <div class="tools selection-actions"><button id="groupSelection" type="button" title="Group selected parts (Ctrl+G)">Group</button><button id="ungroupSelection" type="button" title="Ungroup selected group (Ctrl+Shift+G)">Ungroup</button></div>
+      <p class="hint">Group is available when two or more selected parts share the same parent.</p>
       <div class="tools"><button id="moveMode" class="active">Move <kbd>M</kbd></button><button id="rotateMode">Rotate <kbd>R</kbd></button></div>
       <h3>Animations</h3>
       <div class="tools"><button id="stopAnimations" class="animation-toggle" type="button" aria-pressed="true" title="Animations enabled; click to pause">Animations</button></div>
@@ -74,9 +76,10 @@
         <div><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd><span>Undo / redo</span></div>
         <div><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd><span>Copy / paste</span></div>
         <div><kbd>Ctrl</kbd> + <kbd>A</kbd><span>Select all</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>G</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd><span>Group / ungroup</span></div>
         <div><kbd>Esc</kbd><span>Clear selection</span></div>
       </div>
-      <p class="hint">Click a part or select it in the tree. Drag to move or rotate according to the active mode. Shift-click to add or remove parts from the selection.</p>
+      <p class="hint">Click a part or select it in the tree. Shift-click in the tree selects a range; Ctrl/Cmd toggles items. Drag on empty canvas to marquee-select; hold Shift to add or Ctrl/Cmd to toggle.</p>
     </aside>
     <section id="stage"><div id="canvas" class="canvas" tabindex="0"><div class="empty">Load an SVG file to get started</div></div></section>
   </section>
@@ -88,6 +91,7 @@
         <section class="builder-selection">
           <strong>Selected Part</strong>
           <span id="bldSelectedName" class="selected">None</span>
+          <div class="builder-selection-actions"><button id="bldGroupSelection" type="button" title="Group selected parts (Ctrl+G)">Group</button><button id="bldUngroupSelection" type="button" title="Ungroup selected group (Ctrl+Shift+G)">Ungroup</button></div>
           <label for="bldAngle">Rotation <output id="bldAngleOut">0°</output></label>
           <input id="bldAngle" type="range" min="-180" max="180" value="0">
           <div class="builder-selection-actions">
@@ -100,7 +104,7 @@
             <button id="bldRotateMode" type="button" aria-pressed="false">Rotate <kbd>R</kbd></button>
             <button id="bldResizeMode" type="button" aria-pressed="false">Resize <kbd>E</kbd></button>
           </div>
-          <p class="hint">Choose a mode, then drag the selected part in the preview. Resize scales horizontally and vertically from the drag start point.</p>
+          <p class="hint">Choose a mode, then drag the selected part in the preview. Resize scales horizontally and vertically from the drag start point. Group combines selected sibling parts; Ungroup keeps their positions.</p>
         </section>
 
         <!-- PANEL 1 — SVG Shapes (independent scrolling) -->

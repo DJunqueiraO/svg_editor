@@ -2,7 +2,7 @@
 
 ## Load and import
 
-- In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to raster images loaded or imported. Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The rectangles are grouped as one selectable part. **Load** replaces the current document.
+- In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to raster images loaded or imported. Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The rectangles start grouped as one part; expand the structure tree or ungroup them to edit individual rectangles. **Load** replaces the current document.
 - **Continue where you left off** is enabled by default. It automatically saves the current SVG, unsaved Code edits, filename, selected part, and view state locally and restores the session on the next launch. Turning it off deletes the saved session.
 - **Import** accepts multiple files and adds each file's content inside a `<g id="filename">` group without replacing the current root element or `viewBox`. Raster images use the selected conversion strategy and are grouped in the same way.
 - In the desktop app, native file dialogs remember the last folders used for loading, importing, and saving, even after the app is restarted.
@@ -16,6 +16,8 @@
 - **Builder**: tools and shapes in a sidebar with a preview. Use it to insert elements and resources into `defs` without editing XML manually.
 
 **Code + Visual** and **Code + Builder** can be used in split view.
+
+In Visual and Builder, drag on empty canvas to select parts with a marquee (left-to-right contains; right-to-left intersects). Hold **Shift** to add and **Ctrl/Cmd** to toggle selection. In the structure tree, **Shift-click** selects the range between the last clicked part and the new one. **Group** combines selected siblings into `<g>`; **Ungroup** preserves their on-canvas positions, including group transforms. Shortcuts: **Ctrl/Cmd+G** and **Ctrl/Cmd+Shift+G**.
 
 ## Save / export
 

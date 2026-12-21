@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
-let svg=null, selected=[], mode="move", drag=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
+let svg=null, selected=[], mode="move", drag=null, marqueeDrag=null, treeSelectionAnchor=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
 let svgAnimationsStopped=false;
 let currentSaveName="edited_artwork.svg";
 let historyBytes=0,codeUndoBytes=0,codeRedoBytes=0;
@@ -95,6 +95,38 @@ function refreshViewBoxOverlay(){
    g.appendChild(h);
  });
  svg.appendChild(g);
+ refreshSelectionOverlay();
+}
+function refreshSelectionOverlay(){
+ if(!svg)return;
+ svg.querySelectorAll("[data-editor-selection-overlay]").forEach(overlay=>overlay.remove());
+ if(!selected.length)return;
+ const rootMatrix=svg.getCTM();
+ if(!rootMatrix)return;
+ const rootInverse=rootMatrix.inverse(),overlay=document.createElementNS(NS,"g");
+ overlay.setAttribute("data-editor-selection-overlay","");
+ overlay.setAttribute("aria-hidden","true");
+ overlay.setAttribute("pointer-events","none");
+ selected.forEach(element=>{
+   try{
+     const bounds=element.getBBox(),matrix=rootInverse.multiply(element.getCTM());
+     const points=[
+       [bounds.x,bounds.y],[bounds.x+bounds.width,bounds.y],
+       [bounds.x+bounds.width,bounds.y+bounds.height],[bounds.x,bounds.y+bounds.height]
+     ].map(([x,y])=>{
+       const point=svg.createSVGPoint();point.x=x;point.y=y;
+       const transformed=point.matrixTransform(matrix);
+       return `${transformed.x},${transformed.y}`;
+     }).join(" ");
+     const outline=document.createElementNS(NS,"polygon");
+     outline.setAttribute("points",points);
+     outline.setAttribute("class","selection-outline");
+     overlay.appendChild(outline);
+   }catch(error){
+     console.warn("Could not draw the selection highlight for an SVG element:",error);
+   }
+ });
+ if(overlay.childElementCount)svg.appendChild(overlay);
 }
 function framePointerDown(e,kind){
  e.stopPropagation();e.preventDefault();
@@ -154,7 +186,7 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  if(doc.documentElement?.localName==="parsererror"||doc.documentElement?.localName!=="svg"){alert("The file is not a valid SVG.");return false}
  svg=document.adoptNode(doc.documentElement);svg.removeAttribute("width");svg.removeAttribute("height");
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
- selected=[];keyCounter=0;
+ selected=[];keyCounter=0;treeSelectionAnchor=null;
  if(viewport){zoom=viewport.zoom;panX=viewport.panX}
  else{zoom=1;panX=0}
  prepareDrawableElements(svg);
@@ -179,7 +211,6 @@ function prepareDrawableElements(root){
  root.querySelectorAll(drawable).forEach(el=>{
    if(el.closest("[data-editor-wrapper]"))return;
    if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return;
-   if(el.closest("[data-pixelized-image]")&&!el.hasAttribute("data-pixelized-image"))return;
    if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return;
    elements.push(el);
  });
@@ -228,7 +259,7 @@ function importSvg(source,fileName){
  wrapper.setAttribute("data-editor-wrapper",key);
  wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.sx="1";wrapper.dataset.sy="1";wrapper.dataset.label=group.id;
  group.setAttribute("data-editor-key",key);wrapper.appendChild(group);svg.appendChild(wrapper);
- selected=[];
+ selected=[];treeSelectionAnchor=null;
  buildTree();refreshViewBoxOverlay();syncDimInputs(true);saveHistory();
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
  return true;
@@ -244,7 +275,7 @@ function addTreeBranch(parent,host,offset=0){
    const hasChildren=directChildWrappers(w.firstElementChild||w).length>0;
    const toggle=document.createElement("button");toggle.className="tree-toggle";toggle.textContent=hasChildren?"▸":"·";
    const name=document.createElement("button");name.className="tree-name";name.textContent=w.dataset.label||w.getAttribute("data-editor-wrapper");name.title=name.textContent;
-   name.onclick=e=>select(w,e.ctrlKey||e.metaKey||e.shiftKey);
+   name.onclick=e=>selectTreeRow(line,w,e);
    toggle.onclick=()=>{
      let branch=row.querySelector(":scope > .tree-children");
      if(!branch){branch=document.createElement("div");branch.className="tree-children";row.append(branch);addTreeBranch(w.firstElementChild||w,branch)}
@@ -270,32 +301,87 @@ function updateTreeSelection(){
  $("parts").querySelectorAll(".tree-row").forEach(row=>row.classList.toggle("selected",selectedKeys.has(row.dataset.key)));
  const name=selected.length===0?"None":selected.length===1?(wrapperOf(selected[0]).dataset.label||"Part"):`${selected.length} parts selected`;
  $("selectedName").textContent=name;$("bldSelectedName").textContent=name;
+ const selectedWrappers=topSelectedWrappers();
+ const canGroup=selectedWrappers.length>1&&selectedWrappers.every(wrapper=>wrapper.parentElement===selectedWrappers[0].parentElement);
+ const canUngroup=selected.some(element=>findUngroupTarget(wrapperOf(element)));
+ ["groupSelection","bldGroupSelection"].forEach(id=>$(id).disabled=!canGroup);
+ ["ungroupSelection","bldUngroupSelection"].forEach(id=>$(id).disabled=!canUngroup);
  if(selected.length===1){
    const w=wrapperOf(selected[0]),angle=+w.dataset.angle||0;
    $("angle").value=angle;$("bldAngle").value=angle;
    $("angleOut").textContent=angle+"°";$("bldAngleOut").textContent=angle+"°";
  }
 }
-function select(el,add=false){
- if(!add)selected=[];
- const i=selected.indexOf(el);if(add&&i>=0)selected.splice(i,1);else if(i<0)selected.push(el);
- svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();scheduleSessionSave();
+function visibleTreeRows(){
+ return [...$("parts").querySelectorAll(".tree-row")].filter(row=>{
+   for(let parent=row.parentElement;parent&&parent!==$("parts");parent=parent.parentElement)if(parent.hidden)return false;
+   return true;
+ });
+}
+function setSelection(elements,{flash=true}={}){
+ const previous=new Set(selected);
+ selected=[...new Set(elements)].filter(element=>element?.isConnected&&wrapperOf(element));
+ svg?.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
+ selected.forEach(element=>{element.classList.add("editor-selected");if(flash&&!previous.has(element))flashSelection(element)});
+ refreshSelectionOverlay();
+ updateTreeSelection();scheduleSessionSave();
+}
+function flashSelection(element){
+ element.classList.remove("selection-flash");
+ requestAnimationFrame(()=>{
+   if(!element.isConnected)return;
+   element.classList.add("selection-flash");
+   setTimeout(()=>element.classList.remove("selection-flash"),420);
+ });
+}
+function select(el,{additive=false,toggle=false}={}){
+ if(!el)return;
+ let next=additive?[...selected]:[];
+ const index=next.indexOf(el);
+ if(toggle&&index>=0)next.splice(index,1);
+ else if(index<0)next.push(el);
+ setSelection(next);
+}
+function selectTreeRow(row,wrapper,event){
+ const element=wrapper.firstElementChild;
+ if(!element)return;
+ const rows=visibleTreeRows(),clicked=rows.indexOf(row);
+ if(event.shiftKey&&treeSelectionAnchor){
+   const anchor=rows.findIndex(item=>item.dataset.key===treeSelectionAnchor);
+   if(anchor>=0&&clicked>=0){
+     const range=rows.slice(Math.min(anchor,clicked),Math.max(anchor,clicked)+1).map(item=>item._wrapper.firstElementChild).filter(Boolean);
+     setSelection(event.ctrlKey||event.metaKey?[...new Set([...selected,...range])]:range);
+     return;
+   }
+ }
+ treeSelectionAnchor=wrapper.getAttribute("data-editor-wrapper");
+ select(element,{additive:event.shiftKey,toggle:event.ctrlKey||event.metaKey});
 }
 function preferredSelectionElement(target){
  const hit=target.closest("[data-editor-key]");
  if(!hit)return null;
+ if(hit.closest("[data-pixelized-image]"))return hit;
  for(let node=hit;node&&node!==svg;node=node.parentElement){
    if(node!==hit&&node.localName==="g"&&node.hasAttribute("data-editor-key"))return node;
  }
  return hit;
 }
-function parentPoint(el,x,y){const parent=wrapperOf(el).parentElement,m=parent.getScreenCTM().inverse(),p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m)}
+function baseMatrixOf(wrapper){
+ const values=wrapper?.dataset.baseTransform?.match(/matrix\(([^)]+)\)/)?.[1].trim().split(/[\s,]+/).map(Number);
+ const matrix=svg.createSVGMatrix();
+ if(values?.length===6&&values.every(Number.isFinite))[matrix.a,matrix.b,matrix.c,matrix.d,matrix.e,matrix.f]=values;
+ return matrix;
+}
+function parentPoint(el,x,y){
+ const wrapper=wrapperOf(el),parent=wrapper.parentElement,m=parent.getScreenCTM().inverse(),p=svg.createSVGPoint();p.x=x;p.y=y;
+ return p.matrixTransform(m).matrixTransform(baseMatrixOf(wrapper).inverse());
+}
 function centerInParent(el){
  const w=wrapperOf(el),parent=w.parentElement,inv=parent.getCTM().inverse(),old=w.getAttribute("transform");w.removeAttribute("transform");
  const m=el.getCTM(),b=el.getBBox(),pts=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{const p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m).matrixTransform(inv)});
  const c={x:(Math.min(...pts.map(p=>p.x))+Math.max(...pts.map(p=>p.x)))/2,y:(Math.min(...pts.map(p=>p.y))+Math.max(...pts.map(p=>p.y)))/2};if(old!==null)w.setAttribute("transform",old);return c;
 }
-function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.dataset.tx,ty=+w.dataset.ty,a=+w.dataset.angle,sx=+w.dataset.sx||1,sy=+w.dataset.sy||1;w.setAttribute("transform",`translate(${tx} ${ty}) translate(${c.x} ${c.y}) rotate(${a}) scale(${sx} ${sy}) translate(${-c.x} ${-c.y})`)}
+function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.dataset.tx,ty=+w.dataset.ty,a=+w.dataset.angle,sx=+w.dataset.sx||1,sy=+w.dataset.sy||1,base=w.dataset.baseTransform||"";w.setAttribute("transform",`${base} translate(${tx} ${ty}) translate(${c.x} ${c.y}) rotate(${a}) scale(${sx} ${sy}) translate(${-c.x} ${-c.y})`.trim());refreshSelectionOverlay()}
 function setAngle(a){
  if(selected.length!==1)return;
  const w=wrapperOf(selected[0]),value=String(Math.max(-180,Math.min(180,a)));
@@ -322,12 +408,15 @@ function applyZoom(){
  refreshViewBoxOverlay();
 }
 function historySnapshot(){
- // The viewBox frame is an editor artifact: omit it from the snapshot and restore it afterward.
- const overlay=[...svg.querySelectorAll("[data-editor-overlay]")];
- overlay.forEach(n=>n.remove());
- const snap=JSON.stringify({h:svg.innerHTML,v:svg.getAttribute("viewBox")||""});
- overlay.forEach(n=>svg.appendChild(n));
- return snap;
+ const clone=svg.cloneNode(true);
+ clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],.editor-selected,.selection-flash").forEach(node=>{
+   if(node.hasAttribute("data-editor-overlay")||node.hasAttribute("data-editor-selection-overlay"))node.remove();
+   else{
+     node.classList.remove("editor-selected","selection-flash");
+     if(!node.getAttribute("class"))node.removeAttribute("class");
+   }
+ });
+ return JSON.stringify({h:new XMLSerializer().serializeToString(clone),v:svg.getAttribute("viewBox")||""});
 }
 function saveHistory(){
  if(!svg)return;
@@ -342,16 +431,90 @@ function saveHistory(){
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
  scheduleSessionSave();
 }
-function restoreHistory(index){if(!svg||index<0||index>=history.length)return;historyIndex=index;const snap=JSON.parse(history[index]);svg.innerHTML=snap.h;if(snap.v)svg.setAttribute("viewBox",snap.v);else svg.removeAttribute("viewBox");selected=[];buildTree();refreshViewBoxOverlay();syncDimInputs(true);$("angle").value=0;$("angleOut").textContent="0°";if(codeEnabled&&!codeDirty)syncCodeFromVisual();}
+function restoreHistory(index){
+ if(!svg||index<0||index>=history.length)return;
+ const snap=JSON.parse(history[index]),doc=new DOMParser().parseFromString(snap.h,"image/svg+xml");
+ if(doc.documentElement?.localName!=="svg"||doc.documentElement.namespaceURI!==NS){
+   throw new Error("Could not restore the SVG history snapshot.");
+ }
+ historyIndex=index;
+ svg.replaceChildren(...[...doc.documentElement.childNodes].map(node=>document.adoptNode(node)));
+ if(snap.v)svg.setAttribute("viewBox",snap.v);else svg.removeAttribute("viewBox");
+ selected=[];treeSelectionAnchor=null;buildTree();refreshViewBoxOverlay();syncDimInputs(true);$("angle").value=0;$("angleOut").textContent="0°";
+ if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+}
 function undo(){restoreHistory(historyIndex-1)}function redo(){restoreHistory(historyIndex+1)}
-function topSelectedWrappers(){return selected.map(wrapperOf).filter((w,i,a)=>w&&!a.some(other=>other!==w&&other.contains(w)))}
+function topSelectedWrappers(){
+ const chosen=new Set(selected.map(wrapperOf).filter(Boolean));
+ return [...chosen].filter(wrapper=>{
+   for(let parent=wrapper.parentElement;parent&&parent!==svg;parent=parent.parentElement){
+     if(parent.hasAttribute("data-editor-wrapper")&&chosen.has(parent))return false;
+   }
+   return true;
+ });
+}
 function deleteSelection(){
  if(!svg||!selected.length)return false;
  const items=topSelectedWrappers();
  if(!items.length)return false;
  items.forEach(wrapper=>wrapper.remove());
- selected=[];
- buildTree();updateTreeSelection();saveHistory();
+ selected=[];treeSelectionAnchor=null;
+ refreshSelectionOverlay();buildTree();updateTreeSelection();saveHistory();
+ return true;
+}
+function reportStructureAction(message){
+ const status=$("bldStatus");
+ if(status)status.textContent=message;
+}
+function groupSelection(){
+ if(!svg)return false;
+ const items=sortDocumentOrder(topSelectedWrappers());
+ if(items.length<2||!items.every(wrapper=>wrapper.parentElement===items[0].parentElement)){
+   reportStructureAction("Group requires at least two selected parts with the same parent.");
+   return false;
+ }
+ const parent=items[0].parentElement,groupWrapper=document.createElementNS(NS,"g"),group=document.createElementNS(NS,"g"),key="part-"+(++keyCounter);
+ groupWrapper.setAttribute("data-editor-wrapper",key);
+ groupWrapper.dataset.tx="0";groupWrapper.dataset.ty="0";groupWrapper.dataset.angle="0";groupWrapper.dataset.sx="1";groupWrapper.dataset.sy="1";groupWrapper.dataset.label="Group";
+ group.setAttribute("data-editor-key",key);
+ groupWrapper.appendChild(group);parent.insertBefore(groupWrapper,items[0]);group.append(...items);
+ treeSelectionAnchor=null;setSelection([group]);buildTree();saveHistory();
+ return true;
+}
+function findUngroupTarget(wrapper){
+ for(let candidate=wrapper;candidate&&candidate!==svg;candidate=candidate.parentElement?.closest?.("[data-editor-wrapper]")){
+   const group=candidate.firstElementChild;
+   if(group?.localName==="g"&&directChildWrappers(group).length)return candidate;
+ }
+ return null;
+}
+function matrixString(matrix){
+ return `matrix(${[matrix.a,matrix.b,matrix.c,matrix.d,matrix.e,matrix.f].map(value=>Math.round(value*1e9)/1e9).join(" ")})`;
+}
+function ungroupSelection(){
+ if(!svg)return false;
+ const groups=[...new Set(selected.map(element=>findUngroupTarget(wrapperOf(element))).filter(Boolean))]
+   .filter((group,index,all)=>!all.some(other=>other!==group&&other.contains(group)));
+ if(!groups.length)return false;
+ const ungrouped=[];
+ groups.forEach(wrapper=>{
+   const group=wrapper.firstElementChild,parent=wrapper.parentElement;
+   if(!parent||!group)return;
+   const parentMatrix=parent.getCTM(),groupMatrix=group.getCTM();
+   if(!parentMatrix||!groupMatrix)return;
+   const groupToParent=parentMatrix.inverse().multiply(groupMatrix);
+   const children=directChildWrappers(group);
+   children.forEach(child=>{
+     const combined=groupToParent.multiply(baseMatrixOf(child));
+     child.dataset.baseTransform=matrixString(combined);
+     renderTransform(child.firstElementChild);
+     parent.insertBefore(child,wrapper);
+     ungrouped.push(child.firstElementChild);
+   });
+   wrapper.remove();
+ });
+ if(!ungrouped.length)return false;
+ treeSelectionAnchor=null;setSelection(ungrouped);buildTree();saveHistory();
  return true;
 }
 
@@ -424,7 +587,7 @@ function makeCloneIdsUnique(root){
 }
 function pasteSelection(){
  if(!svg||!clipboard.length)return;
- selected=[];
+ selected=[];treeSelectionAnchor=null;
  clipboard.forEach(({node,source,selectedKeys})=>{
    const clone=node.cloneNode(true);
    clone.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
@@ -434,7 +597,7 @@ function pasteSelection(){
    svg.insertBefore(clone,source?.parentElement===svg?source.nextSibling:null);
    selected.push(...selectedClones);
  });
- buildTree();selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();saveHistory();
+ buildTree();selected.forEach(x=>x.classList.add("editor-selected"));refreshSelectionOverlay();updateTreeSelection();saveHistory();
 }
 function assignNewKeys(w){
  const all=[w,...w.querySelectorAll("[data-editor-wrapper]")];
@@ -442,6 +605,8 @@ function assignNewKeys(w){
 }
 $("moveMode").onclick=()=>setMode("move");$("rotateMode").onclick=()=>setMode("rotate");
 $("bldMoveMode").onclick=()=>setMode("move");$("bldRotateMode").onclick=()=>setMode("rotate");$("bldResizeMode").onclick=()=>setMode("resize");
+$("groupSelection").onclick=groupSelection;$("bldGroupSelection").onclick=groupSelection;
+$("ungroupSelection").onclick=ungroupSelection;$("bldUngroupSelection").onclick=ungroupSelection;
 $("angle").oninput=e=>setAngle(+e.target.value);$("angle").onchange=saveHistory;
 $("bldAngle").oninput=e=>setAngle(+e.target.value);$("bldAngle").onchange=saveHistory;
 $("left").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle-5);$("right").onclick=()=>selected.length===1&&setAngle(+wrapperOf(selected[0]).dataset.angle+5);
@@ -567,11 +732,18 @@ function vectorInUnrotatedAxes(point,center,angle){
  return{x:dx*Math.cos(radians)-dy*Math.sin(radians),y:dx*Math.sin(radians)+dy*Math.cos(radians)};
 }
 function startElementDrag(e,host){
- if(!svg||!host.contains(e.target))return;
- const el=preferredSelectionElement(e.target);if(!el)return;
- select(el,e.ctrlKey||e.metaKey||e.shiftKey);
- const targets=topSelectedWrappers().map(w=>w.firstElementChild).filter(Boolean);
- if(!targets.includes(el)&&targets.length===1){select(targets[0]);}
+ if(!svg||!host.contains(e.target)||e.button!==0)return;
+ const el=preferredSelectionElement(e.target);
+ if(!el){
+   marqueeDrag={host,pointerId:e.pointerId,start:{x:e.clientX,y:e.clientY},current:{x:e.clientX,y:e.clientY},
+     additive:e.shiftKey,toggle:e.ctrlKey||e.metaKey,active:false};
+   e.preventDefault();
+   try{host.setPointerCapture(e.pointerId)}catch(_){}
+   return;
+ }
+ if(e.ctrlKey||e.metaKey||e.shiftKey)select(el,{additive:e.shiftKey,toggle:e.ctrlKey||e.metaKey});
+ else if(!selected.includes(el))select(el);
+ if((e.ctrlKey||e.metaKey)&&!selected.includes(el))return;
  const items=topSelectedWrappers().map(wrapper=>{
    const item=wrapper.firstElementChild;
    return item?{el:item,tx:+wrapper.dataset.tx||0,ty:+wrapper.dataset.ty||0,angle:+wrapper.dataset.angle||0,sx:+wrapper.dataset.sx||1,sy:+wrapper.dataset.sy||1}:null;
@@ -586,13 +758,28 @@ function startElementDrag(e,host){
    angle:item.angle,
    startAngle:Math.atan2(p.y-actualCenter.y,p.x-actualCenter.x)*180/Math.PI,
    startVector,width:Math.max(bounds.width,0.01),height:Math.max(bounds.height,0.01),
-   startSx:item.sx,startSy:item.sy
+   startSx:item.sx,startSy:item.sy,moved:false
  };
+ e.preventDefault();
  try{host.setPointerCapture(e.pointerId)}catch(_){}
 }
 function moveElementDrag(e){
+ if(marqueeDrag){
+   marqueeDrag.current={x:e.clientX,y:e.clientY};
+   const distance=Math.hypot(e.clientX-marqueeDrag.start.x,e.clientY-marqueeDrag.start.y);
+   if(distance>=3){
+     marqueeDrag.active=true;
+     let box=document.getElementById("selectionMarquee");
+     if(!box){box=document.createElement("div");box.id="selectionMarquee";document.body.appendChild(box)}
+     const left=Math.min(marqueeDrag.start.x,e.clientX),top=Math.min(marqueeDrag.start.y,e.clientY);
+     box.style.left=`${left}px`;box.style.top=`${top}px`;box.style.width=`${Math.abs(e.clientX-marqueeDrag.start.x)}px`;box.style.height=`${Math.abs(e.clientY-marqueeDrag.start.y)}px`;
+     box.classList.toggle("crossing",e.clientX<marqueeDrag.start.x);
+   }
+   return;
+ }
  if(!drag)return;
  const p=parentPoint(drag.els[0],e.clientX,e.clientY);
+ if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>0.01)drag.moved=true;
  if(mode==="move"){
    drag.items.forEach(item=>{const w=wrapperOf(item.el);w.dataset.tx=String(item.tx+p.x-drag.start.x);w.dataset.ty=String(item.ty+p.y-drag.start.y);renderTransform(item.el)});
  }else if(mode==="rotate"&&drag.items.length===1){
@@ -608,7 +795,37 @@ function moveElementDrag(e){
    w.dataset.sx=String(sx);w.dataset.sy=String(sy);renderTransform(item.el);
  }
 }
-function finishElementDrag(){if(drag)saveHistory();drag=null}
+function finishElementDrag(e){
+ if(marqueeDrag){
+   const selection=marqueeDrag,box=document.getElementById("selectionMarquee");
+   if(e)selection.current={x:e.clientX,y:e.clientY};
+   box?.remove();
+   const active=selection.active||Math.hypot(selection.current.x-selection.start.x,selection.current.y-selection.start.y)>=3;
+   if(active){
+     const left=Math.min(selection.start.x,selection.current.x),right=Math.max(selection.start.x,selection.current.x);
+     const top=Math.min(selection.start.y,selection.current.y),bottom=Math.max(selection.start.y,selection.current.y);
+     const additive=selection.additive,toggle=selection.toggle,crossing=selection.current.x<selection.start.x;
+     const hits=wrappers().filter(wrapper=>!directChildWrappers(wrapper.firstElementChild||wrapper).length).filter(wrapper=>{
+       const bounds=wrapper.getBoundingClientRect();
+       return crossing
+         ? bounds.right>=left&&bounds.left<=right&&bounds.bottom>=top&&bounds.top<=bottom
+         : bounds.left>=left&&bounds.right<=right&&bounds.top>=top&&bounds.bottom<=bottom;
+     }).map(wrapper=>wrapper.firstElementChild).filter(Boolean);
+     const next=additive||toggle?[...selected]:[];
+     hits.forEach(element=>{
+       const index=next.indexOf(element);
+       if(toggle&&index>=0)next.splice(index,1);
+       else if(index<0)next.push(element);
+     });
+     treeSelectionAnchor=null;setSelection(next);
+   }else if(!selection.additive&&!selection.toggle){
+     treeSelectionAnchor=null;setSelection([]);
+   }
+   marqueeDrag=null;return;
+ }
+ if(drag?.moved)saveHistory();
+ drag=null;
+}
 for(const canvas of [$("canvas"),$("bldCanvas")]){
  canvas.addEventListener("pointerdown",e=>{
    if(canvas===$("bldCanvas")&&pathCutterOn)return;
@@ -727,7 +944,7 @@ function finishPathCutter(){
   }
   if(changed){
     selected=selected.filter(el=>el.isConnected);
-    saveHistory(); buildTree();
+    refreshSelectionOverlay();saveHistory(); buildTree();
     if(codeEnabled&&!codeDirty)syncCodeFromVisual();
   }
   const st=$("bldStatus");
@@ -804,19 +1021,20 @@ document.addEventListener("keydown",e=>{
  const builderControl=builderEnabled&&!!target?.closest?.("#builderView");
  if((["input","textarea"].includes(tag)||target?.isContentEditable)&&
     !(builderControl&&mod&&["a","c","v","y","z"].includes(key)))return;
- if(mod&&key==="c"){e.preventDefault();copySelection()}
+ if(mod&&key==="g"){e.preventDefault();e.shiftKey?ungroupSelection():groupSelection()}
+ else if(mod&&key==="c"){e.preventDefault();copySelection()}
  else if(mod&&key==="v"){e.preventDefault();pasteSelection()}
  else if(mod&&key==="y"){e.preventDefault();redo()}
  else if(mod&&key==="z"){e.preventDefault();e.shiftKey?redo():undo()}
- else if(mod&&key==="a"){e.preventDefault();selected=[...svg.querySelectorAll("[data-editor-key]")];updateTreeSelection();selected.forEach(x=>x.classList.add("editor-selected"));scheduleSessionSave()}
+ else if(mod&&key==="a"){e.preventDefault();setSelection([...svg.querySelectorAll("[data-editor-key]")],{flash:false})}
  else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
- else if(e.key==="Escape"){selected=[];svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));updateTreeSelection();scheduleSessionSave()}
+ else if(e.key==="Escape"){treeSelectionAnchor=null;setSelection([])}
 });
 function serializeSvg(){
  if(!svg)return "";
  const clone=svg.cloneNode(true);
  clone.removeAttribute("data-editor-stop-animations");
- clone.querySelectorAll("[data-editor-overlay]").forEach(n=>n.remove());
+ clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
    const child=w.firstElementChild;
    // Without a transform, the wrapper is redundant and can be removed.
@@ -824,7 +1042,7 @@ function serializeSvg(){
    if(child&&!w.hasAttribute("transform"))w.replaceWith(child);
    else {
      w.removeAttribute("data-editor-wrapper");
-     ["data-tx","data-ty","data-angle","data-label"].forEach(a=>w.removeAttribute(a));
+     ["data-tx","data-ty","data-angle","data-sx","data-sy","data-base-transform","data-label"].forEach(a=>w.removeAttribute(a));
      if(child)child.removeAttribute("data-editor-key");
    }
  });
@@ -1194,6 +1412,7 @@ async function initializeSession(){
      const selectedKeys=new Set(Array.isArray(session.selected)?session.selected:[]);
      selected=[...svg.querySelectorAll("[data-editor-key]")].filter(element=>selectedKeys.has(element.getAttribute("data-editor-key")));
      selected.forEach(element=>element.classList.add("editor-selected"));
+     refreshSelectionOverlay();
      mode=["move","rotate","resize"].includes(session.mode)?session.mode:"move";
      setMode(mode);
      updateTreeSelection();
@@ -1620,7 +1839,7 @@ function bldInsertShape(kind){
   syncBuilderFromSvg();
   if(codeEnabled && !codeDirty) syncCodeFromVisual();
   const st=$("bldStatus"); if(st) st.textContent = `Inserted: ${kind}`;
-  buildTree();selected.forEach(element=>element.classList.add("editor-selected"));updateTreeSelection();
+  buildTree();selected.forEach(element=>element.classList.add("editor-selected"));refreshSelectionOverlay();updateTreeSelection();
 }
 
 async function pixelizeSvg(){
@@ -1746,7 +1965,7 @@ async function pixelizeSvg(){
    });
    const preserved=[...svg.children].filter(element=>["title","desc","metadata"].includes(element.localName));
    svg.replaceChildren(...preserved,outputGroup);
-   selected=[];prepareDrawableElements(svg);buildTree();refreshViewBoxOverlay();saveHistory();
+   selected=[];treeSelectionAnchor=null;prepareDrawableElements(svg);buildTree();refreshViewBoxOverlay();saveHistory();
    const reduction=originalCount?Math.round((1-rectangles.length/originalCount)*100):0;
    status.textContent=`Pixelized: ${originalCount} elements to ${rectangles.length} rectangles (${reduction}% fewer; color merge ${colorIntensity}%).`;
  }catch(error){
