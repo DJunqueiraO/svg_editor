@@ -46,7 +46,7 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 3. Use **Move** and drag the part to reposition it.
 4. Use **Rotate** and drag around the part's center, or adjust the rotation slider.
 5. In **Z-order**, use **Raise/Lower** to move one layer, or **Bring to front/Send to back** to move it to the top or bottom. To place a hand over a thigh, select the `lefthand` group in the tree (not an inner path) and choose **Bring to front**.
-6. Click **Save**. In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If the browser does not support a save dialog, the file is downloaded as `edited_artwork.svg`.
+6. Click **Save**. The suggested filename defaults to the name of the file loaded with **Load** (raster images use the same name with an `.svg` extension). In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If no file has been loaded, the default is `edited_artwork.svg`.
 
 In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pixelize SVG** to rasterize the visible composition into merged rectangles. **Merge similar colors** controls perceptual CIELAB color tolerance from 0 (exact colors) to 100 (strong merging); transparency remains separate. The operation preserves the `viewBox`, but flattens the original layers and effects; use `Ctrl+Z` to undo it.
 

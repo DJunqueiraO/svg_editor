@@ -18,7 +18,7 @@
 
 ## Save / export
 
-- Click **Save** to export the SVG (uses a native save dialog when available; otherwise, the browser downloads the file).
+- Click **Save** to export the SVG. The suggested filename defaults to the file loaded with **Load**; raster images use the same name with an `.svg` extension. Before any file is loaded, it defaults to `edited_artwork.svg`. A native save dialog is used when available; otherwise, the browser downloads the file.
 - Shortcut: `Ctrl+S` (or `Cmd+S`).
 
 ## Tips

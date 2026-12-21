@@ -1,7 +1,13 @@
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 let svg=null, selected=[], mode="move", drag=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
 let svgAnimationsStopped=false;
+let currentSaveName="edited_artwork.svg";
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
+function svgFilenameFor(fileName){
+ if(/\.svg$/i.test(fileName))return fileName;
+ const stem=fileName.replace(/\.[^.]+$/,"");
+ return `${stem||"edited_artwork"}.svg`;
+}
 function labelFor(el,i){return el.id||el.getAttribute("inkscape:label")||el.getAttribute("aria-label")||`${el.tagName.toLowerCase()} ${i+1}`}
 function wrappers(){return svg?[...svg.querySelectorAll(":scope [data-editor-wrapper]")]:[]}
 function wrapperOf(el){return el?.closest?.("[data-editor-wrapper]")||null}
@@ -142,7 +148,7 @@ function loadSvg(source,{preserveViewport=false}={}){
    zoom,panX,scrollTop:currentHost.scrollTop,scrollLeft:currentHost.scrollLeft
  }:null;
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
- if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){alert("The file is not a valid SVG.");return}
+ if(doc.querySelector("parsererror")||doc.documentElement.tagName.toLowerCase()!=="svg"){alert("The file is not a valid SVG.");return false}
  svg=document.importNode(doc.documentElement,true);svg.removeAttribute("width");svg.removeAttribute("height");
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
  $("canvas").replaceChildren(svg);
@@ -163,6 +169,7 @@ function loadSvg(source,{preserveViewport=false}={}){
    const host=builderEnabled?$("bldCanvas"):$("canvas");
    host.scrollTop=viewport.scrollTop;host.scrollLeft=viewport.scrollLeft;
  }
+ return true;
 }
 function prepareDrawableElements(root){
  const elements=[...(root.matches?.(drawable)?[root]:[]),...root.querySelectorAll(drawable)].filter(el=>{
@@ -463,7 +470,7 @@ async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
    const extension=f.name.split(".").pop().toLowerCase();
    if(extension==="svg"||f.type==="image/svg+xml"){
      const source=await f.text();
-     loadSvg(source);
+     if(loadSvg(source))currentSaveName=svgFilenameFor(f.name);
      if(codeEnabled&&!codeDirty)syncCodeFromVisual();
      return;
    }
@@ -486,7 +493,7 @@ async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
    if(!imageData)throw new Error("Could not read the selected image data.");
    const result=await window.pywebview.api.vectorize_image(imageData,f.name,imageMode);
    if(!result?.svg)throw new Error(result?.error||"The converter did not return an SVG.");
-   loadSvg(result.svg);
+   if(loadSvg(result.svg))currentSaveName=svgFilenameFor(f.name);
    if(codeEnabled&&!codeDirty)syncCodeFromVisual();
    $("codeStatus").textContent=imageMode==="pixelized"?"Image converted to pixel-aligned SVG.":"Image converted to vector SVG.";
  }catch(error){
@@ -771,7 +778,7 @@ function serializeSvg(){
 }
 async function exportSvg(){
  if(!svg)return;
- const data=serializeSvg(),name="edited_artwork.svg",status=$("codeStatus");
+ const data=serializeSvg(),name=currentSaveName,status=$("codeStatus");
  const say=t=>{if(status)status.textContent=t};
  // Native app window (pywebview/GTK): Python opens the Save As dialog.
  try{
