@@ -18,6 +18,7 @@
 - **`viewBox`**: ensured or adjusted by `viewBoxEnsure`; a visual overlay is drawn dynamically and removed before serialization/export.
 - **History**: `history` / `historyIndex`, with snapshots created by `historySnapshot()` and restored by `restoreHistory()`.
 - **Code**: `syncCodeFromVisual()` uses `serializeSvg()`; editing the textarea can trigger `loadSvg()` after a debounce when Code is split with Visual or Builder.
+- **Session**: the Settings option controls automatic persistence of the current SVG and editor state through the desktop API or browser IndexedDB.
 
 ## Clip paths
 

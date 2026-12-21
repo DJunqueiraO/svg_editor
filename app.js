@@ -31,6 +31,7 @@ function toggleSvgAnimations(){
  svgAnimationsStopped=!svgAnimationsStopped;
  applySvgAnimationStopState();
  updateAnimationStopButton();
+ scheduleSessionSave();
 }
 $("stopAnimations").addEventListener("click",toggleSvgAnimations);
 updateAnimationStopButton();
@@ -278,7 +279,7 @@ function updateTreeSelection(){
 function select(el,add=false){
  if(!add)selected=[];
  const i=selected.indexOf(el);if(add&&i>=0)selected.splice(i,1);else if(i<0)selected.push(el);
- svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();
+ svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));selected.forEach(x=>x.classList.add("editor-selected"));updateTreeSelection();scheduleSessionSave();
 }
 function preferredSelectionElement(target){
  const hit=target.closest("[data-editor-key]");
@@ -309,6 +310,7 @@ function setMode(m){
    button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));
  });
  if(svg)svg.style.cursor=mode==="resize"?"nwse-resize":mode==="rotate"?"crosshair":"grab";
+ scheduleSessionSave();
 }
 function applyZoom(){
  if(!svg)return;
@@ -338,6 +340,7 @@ function saveHistory(){
    historyIndex=history.length-1;
  }
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+ scheduleSessionSave();
 }
 function restoreHistory(index){if(!svg||index<0||index>=history.length)return;historyIndex=index;const snap=JSON.parse(history[index]);svg.innerHTML=snap.h;if(snap.v)svg.setAttribute("viewBox",snap.v);else svg.removeAttribute("viewBox");selected=[];buildTree();refreshViewBoxOverlay();syncDimInputs(true);$("angle").value=0;$("angleOut").textContent="0°";if(codeEnabled&&!codeDirty)syncCodeFromVisual();}
 function undo(){restoreHistory(historyIndex-1)}function redo(){restoreHistory(historyIndex+1)}
@@ -630,9 +633,11 @@ function handleCanvasWheel(e,canvas){
  }else{
    canvas.scrollTop+=e.deltaY;
  }
+scheduleSessionSave();
 }
 $("canvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("canvas")),{passive:false});
 $("bldCanvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("bldCanvas")),{passive:false});
+for(const canvas of [$("canvas"),$("bldCanvas")])canvas.addEventListener("scroll",scheduleSessionSave,{passive:true});
 
 function pathCutterScreenPoint(path, length){
   const p=path.getPointAtLength(length), m=path.getScreenCTM();
@@ -803,9 +808,9 @@ document.addEventListener("keydown",e=>{
  else if(mod&&key==="v"){e.preventDefault();pasteSelection()}
  else if(mod&&key==="y"){e.preventDefault();redo()}
  else if(mod&&key==="z"){e.preventDefault();e.shiftKey?redo():undo()}
- else if(mod&&key==="a"){e.preventDefault();selected=[...svg.querySelectorAll("[data-editor-key]")];updateTreeSelection();selected.forEach(x=>x.classList.add("editor-selected"))}
+ else if(mod&&key==="a"){e.preventDefault();selected=[...svg.querySelectorAll("[data-editor-key]")];updateTreeSelection();selected.forEach(x=>x.classList.add("editor-selected"));scheduleSessionSave()}
  else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
- else if(e.key==="Escape"){selected=[];svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));updateTreeSelection()}
+ else if(e.key==="Escape"){selected=[];svg.querySelectorAll(".editor-selected").forEach(x=>x.classList.remove("editor-selected"));updateTreeSelection();scheduleSessionSave()}
 });
 function serializeSvg(){
  if(!svg)return "";
@@ -1055,10 +1060,176 @@ $("codeEditor").addEventListener("scroll",()=>{
 let visualEnabled=true,codeEnabled=false,builderEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
 let pathCutterOn=false, pathCutterStroke=null, pathCutterShape="circle";
 let codeUndoStack=[],codeRedoStack=[],lastCodeSnapshot="",restoringCodeHistory=false;
+let continueSession=true,sessionReady=false,sessionSaveTimer=null,sessionWriteQueue=Promise.resolve();
+const SESSION_DATABASE="svg-editor-session",SESSION_STORE="state",SESSION_KEY="last-session";
 function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];codeUndoBytes=0;codeRedoBytes=0;lastCodeSnapshot=value;}
-function recordCodeEdit(){
+function openSessionDatabase(){
+ return new Promise((resolve,reject)=>{
+   if(!window.indexedDB){reject(new Error("Session storage is unavailable in this browser."));return}
+   const request=indexedDB.open(SESSION_DATABASE,1);
+   request.onupgradeneeded=()=>request.result.createObjectStore(SESSION_STORE);
+   request.onsuccess=()=>resolve(request.result);
+   request.onerror=()=>reject(request.error||new Error("Could not open session storage."));
+ });
+}
+async function useSessionStore(operation,value){
+ const database=await openSessionDatabase();
+ try{
+   return await new Promise((resolve,reject)=>{
+     const transaction=database.transaction(SESSION_STORE,operation==="get"?"readonly":"readwrite");
+     const store=transaction.objectStore(SESSION_STORE);
+     const request=operation==="get"?store.get(SESSION_KEY):operation==="put"?store.put(value,SESSION_KEY):store.delete(SESSION_KEY);
+     request.onsuccess=()=>resolve(request.result);
+     request.onerror=()=>reject(request.error||new Error("Session storage request failed."));
+     transaction.onabort=()=>reject(transaction.error||new Error("Session storage transaction failed."));
+   });
+ }finally{database.close()}
+}
+async function readSavedSession(){
+ const api=window.pywebview?.api;
+ if(typeof api?.get_session_state==="function"){
+   const result=await api.get_session_state();
+   if(result?.error)throw new Error(result.error);
+   return result||{enabled:true,session:null};
+ }
+ let enabled=true;
+ try{
+   const setting=localStorage.getItem("continueSession");
+   if(setting!==null)enabled=setting==="true";
+ }catch(error){console.warn("Could not read the session setting:",error)}
+ return{enabled,session:enabled?await useSessionStore("get"):null};
+}
+async function persistSession(session){
+ const api=window.pywebview?.api;
+ if(typeof api?.save_session==="function"){
+   const result=await api.save_session(session);
+   if(result?.error)throw new Error(result.error);
+   return;
+ }
+ await useSessionStore("put",session);
+}
+async function removeSavedSession(){
+ clearTimeout(sessionSaveTimer);
+ await sessionWriteQueue;
+ const api=window.pywebview?.api;
+ if(typeof api?.set_continue_session==="function"){
+   const result=await api.set_continue_session(false);
+   if(result?.error)throw new Error(result.error);
+   return;
+ }
+ await useSessionStore("delete");
+ try{localStorage.setItem("continueSession","false")}
+ catch(error){console.warn("Could not save the session setting:",error)}
+}
+async function enableSessionPersistence(){
+ const api=window.pywebview?.api;
+ if(typeof api?.set_continue_session==="function"){
+   const result=await api.set_continue_session(true);
+   if(result?.error)throw new Error(result.error);
+ }else{
+   try{localStorage.setItem("continueSession","true")}
+   catch(error){console.warn("Could not save the session setting:",error)}
+ }
+}
+function scheduleSessionSave(){
+ if(!sessionReady||!continueSession)return;
+ clearTimeout(sessionSaveTimer);
+ sessionSaveTimer=setTimeout(flushSessionSave,400);
+}
+function flushSessionSave(){
+ if(!sessionReady||!continueSession)return;
+ clearTimeout(sessionSaveTimer);sessionSaveTimer=null;
+ const host=builderEnabled?$("bldCanvas"):$("canvas");
+ const session={
+   version:1,
+   svg:svg?serializeSvg():"",
+   code:$("codeEditor").value,
+   codeDirty,
+   fileName:currentSaveName,
+   view:{visualEnabled,codeEnabled,builderEnabled},
+   viewport:{zoom,panX,scrollTop:host.scrollTop,scrollLeft:host.scrollLeft},
+   selected:selected.map(element=>element.getAttribute("data-editor-key")).filter(Boolean),
+   mode,
+   animationsStopped:svgAnimationsStopped
+ };
+ const write=sessionWriteQueue.then(()=>persistSession(session));
+ sessionWriteQueue=write.catch(error=>{
+   console.warn("Could not save the editing session:",error);
+   $("codeStatus").textContent=`Session autosave failed: ${error.message}`;
+ });
+}
+async function initializeSession(){
+ let session=null;
+ try{
+   const saved=await readSavedSession();
+   continueSession=saved.enabled!==false;
+   session=continueSession?saved.session:null;
+ }catch(error){
+   console.warn("Could not restore the editing session:",error);
+   $("codeStatus").textContent=`Could not restore the previous session: ${error.message}`;
+ }
+ $("continueSession").checked=continueSession;
+ if(session&&session.version===1&&typeof session.svg==="string"&&session.svg){
+   const parsedDocument=new DOMParser().parseFromString(session.svg,"image/svg+xml");
+   const root=parsedDocument.documentElement;
+   if(root?.localName==="svg"){
+     const view=session.view||{};
+     visualEnabled=view.visualEnabled!==false;
+     codeEnabled=view.codeEnabled===true;
+     builderEnabled=view.builderEnabled===true;
+     if(!visualEnabled&&!codeEnabled&&!builderEnabled)visualEnabled=true;
+     svgAnimationsStopped=session.animationsStopped===true;
+     currentSaveName=typeof session.fileName==="string"?session.fileName:"edited_artwork.svg";
+     loadSvg(session.svg,{parsedDocument});
+     if(typeof session.code==="string")$("codeEditor").value=session.code;
+     codeDirty=session.codeDirty===true;
+     resetCodeHistory($("codeEditor").value);
+     const viewport=session.viewport||{};
+     zoom=Number.isFinite(viewport.zoom)?Math.max(.15,Math.min(5,viewport.zoom)):1;
+     panX=Number.isFinite(viewport.panX)?viewport.panX:0;
+     applyZoom();
+     const host=builderEnabled?$("bldCanvas"):$("canvas");
+     host.scrollTop=Number.isFinite(viewport.scrollTop)?viewport.scrollTop:0;
+     host.scrollLeft=Number.isFinite(viewport.scrollLeft)?viewport.scrollLeft:0;
+     const selectedKeys=new Set(Array.isArray(session.selected)?session.selected:[]);
+     selected=[...svg.querySelectorAll("[data-editor-key]")].filter(element=>selectedKeys.has(element.getAttribute("data-editor-key")));
+     selected.forEach(element=>element.classList.add("editor-selected"));
+     mode=["move","rotate","resize"].includes(session.mode)?session.mode:"move";
+     setMode(mode);
+     updateTreeSelection();
+     updateAnimationStopButton();
+     updateViewLayout();
+     if(codeDirty)scheduleCodeHighlight();
+   }else{
+     console.warn("The saved session does not contain a valid SVG document.");
+     loadSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300"></svg>');
+     if(codeEnabled)syncCodeFromVisual();
+   }
+ }else if(!svg){
+   const tpl='<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">\n</svg>';
+   loadSvg(tpl);
+   if(codeEnabled)syncCodeFromVisual();
+ }
+ sessionReady=true;
+}
+$("continueSession").addEventListener("change",async event=>{
+ continueSession=event.target.checked;
+ try{
+   if(continueSession)await enableSessionPersistence();
+   else await removeSavedSession();
+   $("codeStatus").textContent=continueSession?"Session continuation enabled.":"Saved session removed; continuation disabled.";
+   if(continueSession)scheduleSessionSave();
+ }catch(error){
+   continueSession=!event.target.checked;event.target.checked=continueSession;
+   $("codeStatus").textContent=`Could not update session settings: ${error.message}`;
+ }
+});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushSessionSave()});
+window.addEventListener("pagehide",flushSessionSave);
+function recordCodeEdit(largeDocument=false){
  const value=$("codeEditor").value;
  if(restoringCodeHistory||value===lastCodeSnapshot)return;
+ if(largeDocument||isLargeCodeDocument(lastCodeSnapshot)){resetCodeHistory(value);return}
  codeUndoStack.push(lastCodeSnapshot);codeUndoBytes+=lastCodeSnapshot.length*2;
  while(codeUndoStack.length>500||codeUndoBytes>MAX_HISTORY_BYTES)codeUndoBytes-=codeUndoStack.shift().length*2;
  codeRedoStack=[];codeRedoBytes=0;lastCodeSnapshot=value;
@@ -1090,6 +1261,7 @@ function updateViewLayout(focusCode=false){
  main.classList.toggle("split-view",hasLeft&&codeEnabled);main.classList.toggle("single-view",!(hasLeft&&codeEnabled));
  main.classList.toggle("split-builder-code",builderEnabled&&codeEnabled);
  if(focusCode&&codeEnabled)$("codeEditor").focus();
+ scheduleSessionSave();
 }
 function syncCodeFromVisual(){
  if(!svg)return;
@@ -1155,16 +1327,17 @@ function applyCode(){
 $("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
 const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
 updateViewLayout();renderCodeHighlight();
-// If empty, start with a basic editable SVG
-if(!svg && !$("codeEditor").value.trim()){
-  const tpl = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">\n</svg>`;
-  loadSvg(tpl);
-  if(codeEnabled) syncCodeFromVisual();
-}
+initializeSession().catch(error=>{
+ console.error("Could not initialize the editing session:",error);
+ $("codeStatus").textContent=`Could not initialize session: ${error.message}`;
+ if(!svg)loadSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300"></svg>');
+ sessionReady=true;
+});
 $("codeEditor").addEventListener("input",()=>{
  const editor=$("codeEditor"),largeDocument=isLargeCodeDocument(editor.value);
- recordCodeEdit();
+ recordCodeEdit(largeDocument);
  codeDirty=true;$("codeStatus").textContent="Code changes pending";
+ scheduleSessionSave();
  scheduleCodeHighlight();
  if(previewTimer)clearTimeout(previewTimer);
  if(largeDocument&&(visualEnabled||builderEnabled)&&codeEnabled){
@@ -1304,8 +1477,8 @@ $("codeEditor").addEventListener("keydown",e=>{
    }
    // has selection, let default cut
  }
- if(mod&&key==="z"){e.preventDefault();restoreCodeEdit(e.shiftKey?"redo":"undo");return;}
- if(mod&&key==="y"){e.preventDefault();restoreCodeEdit("redo");return;}
+ if(mod&&key==="z"){if(restoreCodeEdit(e.shiftKey?"redo":"undo"))e.preventDefault();return;}
+ if(mod&&key==="y"){if(restoreCodeEdit("redo"))e.preventDefault();return;}
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
  if(mod&&key==="a"){e.preventDefault();e.target.select();return;}
  if(e.key==="Tab"){e.preventDefault();const a=e.target.selectionStart,b=e.target.selectionEnd;e.target.setRangeText("  ",a,b,"end");e.target.dispatchEvent(new Event("input",{bubbles:true}));}

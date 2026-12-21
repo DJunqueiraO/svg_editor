@@ -22,6 +22,7 @@ class EditorApi:
     def __init__(self):
         self.window = None
         self.last_directories = {"load": None, "import": None, "save": None}
+        self.continue_session = True
         self.settings_file = self._settings_file()
         self._load_settings()
 
@@ -51,6 +52,8 @@ class EditorApi:
             directory = settings.get(purpose)
             if isinstance(directory, str) and Path(directory).expanduser().is_dir():
                 self.last_directories[purpose] = Path(directory).expanduser()
+        if isinstance(settings.get("continue_session"), bool):
+            self.continue_session = settings["continue_session"]
 
     def _save_settings(self):
         try:
@@ -59,12 +62,66 @@ class EditorApi:
                 purpose: str(directory) if directory else None
                 for purpose, directory in self.last_directories.items()
             }
+            settings["continue_session"] = self.continue_session
             self.settings_file.write_text(
                 json.dumps(settings, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            return True
         except OSError as exc:
             logging.warning("Could not save folder preferences: %s", exc)
+            return False
+
+    @property
+    def session_file(self):
+        return self.settings_file.with_name("session.json")
+
+    def set_continue_session(self, enabled):
+        """Enable or disable session restoration and persistence."""
+        if not isinstance(enabled, bool):
+            return {"error": "The session setting must be a boolean."}
+        self.continue_session = enabled
+        if not self._save_settings():
+            return {"error": "Could not save the session setting."}
+        if not enabled:
+            try:
+                self.session_file.unlink(missing_ok=True)
+            except OSError as exc:
+                return {"error": f"Could not remove the saved session: {exc}"}
+        return {"enabled": self.continue_session}
+
+    def get_session_state(self):
+        """Return the saved editing session when session continuation is enabled."""
+        if not self.continue_session:
+            return {"enabled": False, "session": None}
+        try:
+            session = json.loads(self.session_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            session = None
+        except (OSError, json.JSONDecodeError) as exc:
+            logging.warning("Could not read the saved editing session: %s", exc)
+            return {"error": f"Could not read the saved editing session: {exc}"}
+        if session is not None and not isinstance(session, dict):
+            return {"error": "The saved editing session has an invalid format."}
+        return {"enabled": True, "session": session}
+
+    def save_session(self, session):
+        """Atomically persist the current editor state."""
+        if not self.continue_session:
+            return {"saved": False, "disabled": True}
+        if not isinstance(session, dict):
+            return {"error": "The editing session has an invalid format."}
+        try:
+            content = json.dumps(session, ensure_ascii=False, separators=(",", ":"))
+            if len(content.encode("utf-8")) > 128 * 1024 * 1024:
+                return {"error": "The editing session exceeds the 128 MB limit."}
+            self.session_file.parent.mkdir(parents=True, exist_ok=True)
+            temporary_file = self.session_file.with_name(self.session_file.name + ".tmp")
+            temporary_file.write_text(content, encoding="utf-8")
+            os.replace(temporary_file, self.session_file)
+        except (OSError, TypeError, ValueError) as exc:
+            return {"error": f"Could not save the editing session: {exc}"}
+        return {"saved": True}
 
     def _remember_directory(self, purpose, directory):
         self.last_directories[purpose] = Path(directory)

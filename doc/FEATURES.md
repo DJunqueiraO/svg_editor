@@ -21,6 +21,11 @@
 - `Ctrl+S` exports the SVG.
 - `Ctrl+Shift+F` formats the SVG while preserving its behavior; it does not remove groups whose redundancy cannot be verified.
 
+## Session
+
+- **Continue where you left off** is enabled by default in Settings. It saves the current SVG, unsaved Code contents, filename, selection, view state, and editor mode locally and restores them on startup.
+- Disabling session continuation removes the saved session.
+
 ## Builder mode
 
 - **SVG Shapes**: buttons insert `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `image`, or `g` as new top-level SVG elements at the center of the `viewBox`, independently of the current selection.

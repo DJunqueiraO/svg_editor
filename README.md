@@ -42,6 +42,8 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 ## Usage
 
 1. In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to both **Load** and **Import**. Vectorized raster images are traced into editable shapes; Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The pixel rectangles are grouped as one selectable part.
+
+**Settings → Continue where you left off** is enabled by default. The editor automatically saves the current SVG, unsaved Code changes, filename, selection, and view state locally and restores them on the next launch. Disable the option to remove the saved session and stop restoring it.
 2. Select a part from the layer tree or click it directly.
 3. Use **Move** and drag the part to reposition it.
 4. Use **Rotate** and drag around the part's center, or adjust the rotation slider.
