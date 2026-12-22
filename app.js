@@ -215,6 +215,14 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
 }
 function prepareDrawableElements(root){
  const elements=[];
+ root.querySelectorAll(".pivot").forEach(el=>{
+   if(!el.matches(drawable)||el.closest("defs,clipPath,mask,marker,pattern,symbol"))return;
+   const currentWrapper=el.parentElement?.matches("[data-editor-wrapper]")?el.parentElement:null;
+   if(currentWrapper?.firstElementChild===el)return;
+   const key="part-"+(++keyCounter),wrapper=document.createElementNS(NS,"g");
+   wrapper.setAttribute("data-editor-wrapper",key);el.parentNode.insertBefore(wrapper,el);wrapper.appendChild(el);
+   el.setAttribute("data-editor-key",key);wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.sx="1";wrapper.dataset.sy="1";wrapper.dataset.label=labelFor(el,keyCounter);
+ });
  root.querySelectorAll(drawable).forEach(el=>{
    if(el.closest("[data-editor-wrapper]"))return;
    if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return;
@@ -425,11 +433,26 @@ function selectTreeRow(row,wrapper,event){
 function preferredSelectionElement(target){
  const hit=target.closest("[data-editor-key]");
  if(!hit)return null;
+ if(hit.classList.contains("pivot"))return hit;
  if(hit.closest("[data-pixelized-image]"))return hit;
  for(let node=hit;node&&node!==svg;node=node.parentElement){
    if(node!==hit&&node.localName==="g"&&node.hasAttribute("data-editor-key"))return node;
  }
  return hit;
+}
+function preciseSelectionElement(target){
+ const element=target.closest(drawable);
+ if(!element||element===svg||!svg.contains(element)||element.closest("defs,clipPath,mask,marker,pattern,symbol,[data-editor-overlay]"))return null;
+ if(element.hasAttribute("data-editor-key"))return element;
+ const key="part-"+(++keyCounter),wrapper=document.createElementNS(NS,"g");
+ wrapper.setAttribute("data-editor-wrapper",key);
+ element.parentNode.insertBefore(wrapper,element);
+ wrapper.appendChild(element);
+ element.setAttribute("data-editor-key",key);
+ wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.sx="1";wrapper.dataset.sy="1";
+ wrapper.dataset.label=labelFor(element,keyCounter);
+ buildTree();
+ return element;
 }
 function baseMatrixOf(wrapper){
  const values=wrapper?.dataset.baseTransform?.match(/matrix\(([^)]+)\)/)?.[1].trim().split(/[\s,]+/).map(Number);
@@ -809,7 +832,8 @@ function vectorInUnrotatedAxes(point,center,angle){
 }
 function startElementDrag(e,host){
  if(!svg||!host.contains(e.target)||e.button!==0)return;
- const el=preferredSelectionElement(e.target);
+ const precise=e.ctrlKey||e.metaKey;
+ const el=precise?preciseSelectionElement(e.target):preferredSelectionElement(e.target);
  if(!el){
    marqueeDrag={host,pointerId:e.pointerId,start:{x:e.clientX,y:e.clientY},current:{x:e.clientX,y:e.clientY},
      additive:e.shiftKey,toggle:e.ctrlKey||e.metaKey,active:false};
@@ -817,9 +841,21 @@ function startElementDrag(e,host){
    try{host.setPointerCapture(e.pointerId)}catch(_){}
    return;
  }
- if(e.ctrlKey||e.metaKey||e.shiftKey)select(el,{additive:e.shiftKey,toggle:e.ctrlKey||e.metaKey});
+ let deselectedWithModifier=false;
+ if(precise){
+   let alreadySelected=null;
+   for(let node=e.target;node&&node!==svg;node=node.parentElement){
+     if(selected.includes(node)){alreadySelected=node;break}
+   }
+   if(alreadySelected){
+     setSelection(selected.filter(element=>element!==alreadySelected));
+     deselectedWithModifier=true;
+   }
+   else select(el,{additive:true,toggle:true});
+ }
+ else if(e.shiftKey)select(el,{additive:true});
  else if(!selected.includes(el))select(el);
- if((e.ctrlKey||e.metaKey)&&!selected.includes(el))return;
+ if(deselectedWithModifier)return;
  const items=topSelectedWrappers().map(wrapper=>{
    const item=wrapper.firstElementChild;
    return item?{el:item,tx:+wrapper.dataset.tx||0,ty:+wrapper.dataset.ty||0,angle:+wrapper.dataset.angle||0,sx:+wrapper.dataset.sx||1,sy:+wrapper.dataset.sy||1}:null;
@@ -2613,6 +2649,113 @@ function bldInsertShape(kind){
   const st=$("bldStatus"); if(st) st.textContent = `Inserted: ${kind}`;
   buildTree();selected.forEach(element=>element.classList.add("editor-selected"));refreshSelectionOverlay();updateTreeSelection();
 }
+function builderPivotCenterExists(){
+ return [...svg.querySelectorAll(".pivot[connection]")].some(pivot=>pivot.getAttribute("connection").trim()==="center")||
+   svg.querySelector(".pivot-center")!==null;
+}
+function builderPivotSelectionError(){
+ const parts=selected.filter(element=>element instanceof SVGElement&&element!==svg&&element.isConnected&&svg.contains(element));
+ if(!parts.length)return "Select one part for the rig center, or at least two parts for a joint.";
+ if(parts.length>=2&&parts[0]===parts[1])return "Select two different parts for a joint.";
+ if(parts.length===1&&builderPivotCenterExists())return "This SVG already has a center pivot.";
+ for(const part of parts.slice(0,2)){
+   const id=part.getAttribute("id");
+   if(id&&[...svg.querySelectorAll("[id]")].filter(node=>node.getAttribute("id")===id).length>1)
+     return `The selected part has a duplicate ID: "${id}".`;
+ }
+ return "";
+}
+function pivotElementId(element,index){
+ const currentId=element.getAttribute("id");
+ const sameIds=[...svg.querySelectorAll("[id]")].filter(node=>node.getAttribute("id")===currentId);
+ if(currentId&&sameIds.length>1)throw new Error(`The selected part has a duplicate ID: "${currentId}".`);
+ if(currentId)return currentId;
+ const label=(wrapperOf(element)?.dataset.label||element.localName||`part_${index+1}`)
+   .toLowerCase().replace(/[^a-z0-9_-]+/g,"_").replace(/^([^a-z_])/, "_$1");
+ const base=`${label||"part"}_pivoter`;
+ const used=new Set([...svg.querySelectorAll("[id]")].map(node=>node.getAttribute("id")));
+ let id=base,suffix=2;
+ while(used.has(id))id=`${base}_${suffix++}`;
+ return id;
+}
+function builderPivotConnectionError(childId,parentId){
+ if(childId===parentId)return `Element "${childId}" cannot be connected to itself.`;
+ const parentByChild=new Map();
+ for(const pivot of svg.querySelectorAll(".pivot[connection]")){
+   const connection=pivot.getAttribute("connection").split("+").map(value=>value.trim());
+   if(connection.length!==2||connection.some(value=>!value)||connection[0]==="center")continue;
+   if(connection[0]===childId)return `Element "${childId}" already has a pivot connection.`;
+   parentByChild.set(connection[0],connection[1]);
+ }
+ for(let current=parentId,visited=new Set();current&&!visited.has(current);current=parentByChild.get(current)){
+   if(current===childId)return `This pivot would create a cycle between "${childId}" and "${parentId}".`;
+   visited.add(current);
+ }
+ return "";
+}
+function boundsInSvg(element,rootInverse){
+ const box=element.getBBox(),matrix=element.getScreenCTM();
+ if(!matrix)throw new Error("Cannot determine the selected part's position.");
+ const corners=[[box.x,box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]]
+   .map(([x,y])=>{
+     const point=svg.createSVGPoint();point.x=x;point.y=y;
+     return point.matrixTransform(matrix).matrixTransform(rootInverse);
+   });
+ return{
+   left:Math.min(...corners.map(point=>point.x)),right:Math.max(...corners.map(point=>point.x)),
+   top:Math.min(...corners.map(point=>point.y)),bottom:Math.max(...corners.map(point=>point.y))
+ };
+}
+function pivotPositionForParts(parts){
+ const rootMatrix=svg.getScreenCTM();
+ if(!rootMatrix)throw new Error("Cannot determine the SVG canvas coordinates.");
+ const rootInverse=rootMatrix.inverse(),first=boundsInSvg(parts[0],rootInverse);
+ if(parts.length===1)return{x:(first.left+first.right)/2,y:(first.top+first.bottom)/2};
+ const second=boundsInSvg(parts[1],rootInverse);
+ const left=Math.max(first.left,second.left),right=Math.min(first.right,second.right);
+ const top=Math.max(first.top,second.top),bottom=Math.min(first.bottom,second.bottom);
+ const scale=Math.max(1,first.right-first.left,first.bottom-first.top,second.right-second.left,second.bottom-second.top);
+ const epsilon=scale*1e-7;
+ if(left>right+epsilon||top>bottom+epsilon)
+   throw new Error("The first two selected parts do not touch or overlap.");
+ return{x:(left+right)/2,y:(top+bottom)/2};
+}
+function placeBuilderPivot(){
+ if(!svg||!builderEnabled)return;
+ const error=builderPivotSelectionError();
+ if(error){$("bldStatus").textContent=error;return}
+ const parts=selected.filter(element=>element instanceof SVGElement&&element!==svg&&element.isConnected&&svg.contains(element));
+ const isCenter=parts.length===1;
+ try{
+   const position=pivotPositionForParts(parts);
+   let connection="center";
+   let childId=null,parentId=null;
+   if(!isCenter){
+     childId=pivotElementId(parts[0],0);parentId=pivotElementId(parts[1],1);
+     const connectionError=builderPivotConnectionError(childId,parentId);
+     if(connectionError)throw new Error(connectionError);
+     connection=`${childId}+${parentId}`;
+   }
+   const format=value=>String(Number(value.toFixed(6)));
+   const pivot=document.createElementNS(NS,"circle");
+   pivot.setAttribute("cx",format(position.x));
+   pivot.setAttribute("cy",format(position.y));
+   pivot.setAttribute("r",".5");
+   pivot.setAttribute("fill",isCenter?"black":"white");
+   pivot.setAttribute("class","pivot");
+   pivot.setAttribute("connection",connection);
+   if(!isCenter){
+     if(!parts[0].id)parts[0].setAttribute("id",childId);
+     if(!parts[1].id)parts[1].setAttribute("id",parentId);
+   }
+   svg.appendChild(pivot);
+   prepareDrawableElements(svg);
+   saveHistory();buildTree();refreshSelectionOverlay();updateTreeSelection();
+   $("bldStatus").textContent=isCenter?"Rig center pivot added.":`Pivot added: ${connection}`;
+ }catch(error){
+   $("bldStatus").textContent=`Could not add pivot: ${error.message}`;
+ }
+}
 
 async function pixelizeSvg(){
  const button=$("pixelizeButton"),status=$("bldStatus");
@@ -3005,6 +3148,7 @@ $("simplifyButton").addEventListener("click",simplifySvg);
 document.querySelectorAll('[data-shape]').forEach(btn=>{
   btn.addEventListener('click',()=> bldInsertShape(btn.getAttribute('data-shape')));
 });
+ $("builderPivotTool").addEventListener("click",placeBuilderPivot);
 const _pathCutterToggle = document.getElementById('pathCutterToggle');
 const _pcCursor = document.getElementById('pathCutterCursor');
 function setPathCutterShape(shape){
@@ -3034,8 +3178,8 @@ function updatePCCursor(e){
   _pcCursor.hidden = false;
 }
 if(_pathCutterToggle){ _pathCutterToggle.addEventListener('change', e=>{
-  pathCutterOn=e.target.checked;
-  $("bldCanvas").style.cursor=pathCutterOn?"crosshair":"default";
+ pathCutterOn=e.target.checked;
+ $("bldCanvas").style.cursor=pathCutterOn?"crosshair":"default";
   if(!pathCutterOn && _pcCursor) _pcCursor.hidden = true;
   const st=$("bldStatus"); if(st) st.textContent=pathCutterOn
     ?"Path Cutter active: drag over paths to remove points within the radius."
