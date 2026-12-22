@@ -35,6 +35,7 @@ header strong{margin-right:8px}
 .strategy-options legend{padding:0 5px;color:#c5cbd5}
 .strategy-options label{display:flex;align-items:center;gap:8px;margin:0;color:#e8eaf0;cursor:pointer}
 .strategy-options input{accent-color:#42a5e8}
+.scaling-options{margin-top:16px}
 .session-options{margin-top:16px}
 .canvas svg[data-editor-stop-animations],.canvas svg[data-editor-stop-animations] *{animation-play-state:paused!important}
 .animation-toggle{display:flex;align-items:center;gap:8px;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
@@ -113,13 +114,15 @@ main{display:block;height:calc(100vh - 56px)}
 main.split-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;height:calc(100vh - 56px);overflow:hidden}
 main.single-view{display:block;height:calc(100vh - 56px)}
 main.split-view>#visualView,main.split-view>#codeView{width:100%;height:100%;min-width:0;min-height:0}
+main.split-view>#visualView,main.split-view>#builderView,main.split-view>#animatorView{grid-column:1;order:1}
+main.split-view>#codeView{grid-column:2;order:2}
 main.split-view>#visualView{grid-template-columns:minmax(180px, min(34%, 230px)) minmax(0,1fr);border-right:1px solid #444b57}
 main.split-view>#codeView{display:flex;min-width:0}
 main.split-view #codeEditor,main.split-view #codeHighlight{min-width:0;font-size:12px;padding:12px}
 main.split-view .code-toolbar{gap:7px;padding:0 8px}
 main.split-view .code-status{font-size:10px}
 @media(max-width:850px){main.split-view{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}main.split-view>#visualView{grid-template-columns:minmax(135px,30%) minmax(0,1fr)}main.split-view aside{padding:8px}}
-@media(max-width:600px){main.split-view{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr}main.split-view>#visualView{grid-template-columns:150px minmax(0,1fr);border-right:0;border-bottom:1px solid #444b57}}
+@media(max-width:600px){main.split-view{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:1fr}main.split-view>#visualView{grid-template-columns:135px minmax(0,1fr);border-right:1px solid #444b57;border-bottom:0}}
 /* =================== Builder =================== */
 #builderView{height:100%}
 #builderView[hidden]{display:none}
@@ -233,6 +236,8 @@ main.split-view.split-builder-code{grid-template-columns:minmax(0,1fr) minmax(0,
 main.split-view.split-builder-code #builderView{display:flex !important;flex-direction:column;min-width:0;min-height:0;border-right:1px solid #444b57}
 main.split-view.split-builder-code .builder-layout{display:grid;grid-template-columns:300px minmax(0,1fr);flex:1;min-height:0}
 main.split-view.split-builder-code #codeView{display:flex !important;min-width:0;min-height:0}
+main.split-view.split-animator-code #animatorView{display:grid !important;min-width:0;min-height:0;border-right:1px solid #444b57}
+main.split-view.split-animator-code #codeView{display:flex !important;min-width:0;min-height:0}
 
 /* SVG skeletal animator */
 #animatorView{height:100%;display:grid;grid-template-columns:250px minmax(0,1fr)}

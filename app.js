@@ -3,6 +3,7 @@ let svg=null, selected=[], mode="move", drag=null, marqueeDrag=null, treeSelecti
 let svgAnimationsStopped=false;
 let currentSaveName="edited_artwork.svg";
 let historyBytes=0,codeUndoBytes=0,codeRedoBytes=0;
+let roundTransformNumbers=false,roundTransformNumbersChangedByUser=false;
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
 const MAX_HISTORY_BYTES=32*1024*1024,MAX_TREE_ROWS=200,MAX_HIGHLIGHT_CHARS=250000,MAX_HIGHLIGHT_LINES=5000;
 function svgFilenameFor(fileName){
@@ -185,6 +186,7 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  const doc=parsedDocument||new DOMParser().parseFromString(source,"image/svg+xml");
  if(doc.documentElement?.localName==="parsererror"||doc.documentElement?.localName!=="svg"){alert("The file is not a valid SVG.");return false}
  svg=document.adoptNode(doc.documentElement);svg.removeAttribute("width");svg.removeAttribute("height");
+ if(roundTransformNumbers)roundSvgTransformAttributes(svg);
  resetAnimatorState(true);
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
  selected=[];keyCounter=0;treeSelectionAnchor=null;
@@ -230,6 +232,7 @@ function imageConversionStrategy(){
 }
 const settingsDialog=$("settingsDialog");
 $("settings").onclick=()=>settingsDialog.showModal();
+let imageStrategyChangedByUser=false,imageStrategyPersistenceQueue=Promise.resolve();
 try{
  const savedStrategy=localStorage.getItem("imageConversionStrategy");
  if(["vectorized","pixelized"].includes(savedStrategy)){
@@ -238,17 +241,67 @@ try{
 }catch(error){
  console.warn("Could not read image conversion settings:",error);
 }
+function persistImageConversionStrategy(strategy){
+ const write=imageStrategyPersistenceQueue.then(async()=>{
+   const api=window.pywebview?.api;
+   if(typeof api?.set_image_conversion_strategy!=="function")return;
+   const result=await api.set_image_conversion_strategy(strategy);
+   if(result?.error)throw new Error(result.error);
+ });
+ imageStrategyPersistenceQueue=write.catch(()=>{});
+ return write;
+}
+async function syncImageConversionStrategyWithDesktop(){
+ const api=window.pywebview?.api;
+ if(typeof api?.get_image_conversion_strategy!=="function")return;
+ if(imageStrategyChangedByUser){
+   await persistImageConversionStrategy(imageConversionStrategy());
+   return;
+ }
+ const result=await api.get_image_conversion_strategy();
+ if(result?.error)throw new Error(result.error);
+ if(["vectorized","pixelized"].includes(result?.strategy)){
+   document.querySelector(`input[name="imageConversionStrategy"][value="${result.strategy}"]`).checked=true;
+   try{localStorage.setItem("imageConversionStrategy",result.strategy)}
+   catch(error){console.warn("Could not save the restored image conversion preference:",error)}
+ }
+}
+function handleDesktopApiReady(){
+ syncImageConversionStrategyWithDesktop().catch(error=>{
+   console.warn("Could not synchronize image conversion settings:",error);
+   $("codeStatus").textContent=`Could not persist image conversion settings: ${error.message}`;
+ });
+}
+if(window.pywebview?.api)handleDesktopApiReady();
+else window.addEventListener("pywebviewready",handleDesktopApiReady,{once:true});
 document.querySelectorAll('input[name="imageConversionStrategy"]').forEach(input=>input.addEventListener("change",()=>{
+ imageStrategyChangedByUser=true;
  try{localStorage.setItem("imageConversionStrategy",input.value)}
  catch(error){console.warn("Could not save image conversion settings:",error)}
- const api=window.pywebview?.api;
- if(typeof api?.set_image_conversion_strategy==="function"){
-   api.set_image_conversion_strategy(input.value).then(result=>{
-     if(result?.error)throw new Error(result.error);
-   }).catch(error=>console.warn("Could not persist image conversion settings:",error));
- }
+ persistImageConversionStrategy(input.value).catch(error=>{
+   console.warn("Could not persist image conversion settings:",error);
+   $("codeStatus").textContent=`Could not persist image conversion settings: ${error.message}`;
+ });
  scheduleSessionSave();
 }));
+$("roundTransformNumbers").addEventListener("change",event=>{
+ roundTransformNumbersChangedByUser=true;
+ roundTransformNumbers=event.target.checked;
+ if(roundTransformNumbers&&svg){
+   roundSvgTransformAttributes(svg);
+   wrappers().forEach(wrapper=>{
+     ["tx","ty","angle","sx","sy"].forEach(key=>{
+       const value=Number(wrapper.dataset[key]);
+       if(Number.isFinite(value)){
+         const rounded=roundTransformValue(value);
+         wrapper.dataset[key]=String((key==="sx"||key==="sy")?Math.max(.1,rounded):rounded);
+       }
+     });
+     if(wrapper.firstElementChild)renderTransform(wrapper.firstElementChild);
+   });
+   saveHistory();
+ }else scheduleSessionSave();
+});
 function importGroupId(fileName){
  const base=fileName.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"_");
  let id=/^[A-Za-z_]/.test(base)?base:`import_${base||"file"}`;
@@ -393,10 +446,21 @@ function centerInParent(el){
  const m=el.getCTM(),b=el.getBBox(),pts=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{const p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m).matrixTransform(inv)});
  const c={x:(Math.min(...pts.map(p=>p.x))+Math.max(...pts.map(p=>p.x)))/2,y:(Math.min(...pts.map(p=>p.y))+Math.max(...pts.map(p=>p.y)))/2};if(old!==null)w.setAttribute("transform",old);return c;
 }
-function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.dataset.tx,ty=+w.dataset.ty,a=+w.dataset.angle,sx=+w.dataset.sx||1,sy=+w.dataset.sy||1,base=w.dataset.baseTransform||"";w.setAttribute("transform",`${base} translate(${tx} ${ty}) translate(${c.x} ${c.y}) rotate(${a}) scale(${sx} ${sy}) translate(${-c.x} ${-c.y})`.trim());refreshSelectionOverlay()}
+function roundTransformValue(value){const rounded=Math.round(value*10)/10;return Object.is(rounded,-0)?0:rounded}
+function formatTransformValue(value){return roundTransformNumbers?roundTransformValue(value).toFixed(1):String(value)}
+function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.dataset.tx,ty=+w.dataset.ty,a=+w.dataset.angle,sx=+w.dataset.sx||1,sy=+w.dataset.sy||1,base=w.dataset.baseTransform||"";w.setAttribute("transform",`${base} translate(${formatTransformValue(tx)} ${formatTransformValue(ty)}) translate(${formatTransformValue(c.x)} ${formatTransformValue(c.y)}) rotate(${formatTransformValue(a)}) scale(${formatTransformValue(sx)} ${formatTransformValue(sy)}) translate(${formatTransformValue(-c.x)} ${formatTransformValue(-c.y)})`.trim());refreshSelectionOverlay()}
+function normalizeTransformValue(value,min=-Infinity){return roundTransformNumbers?Math.max(min,roundTransformValue(value)):value}
+function roundSvgTransformAttributes(root){
+ const numberPattern=/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
+ const elements=[...(root.matches?.("[transform]")?[root]:[]),...root.querySelectorAll("[transform]")];
+ elements.forEach(element=>{
+   const value=element.getAttribute("transform");
+   element.setAttribute("transform",value.replace(numberPattern,number=>formatTransformValue(Number(number))));
+ });
+}
 function setAngle(a){
  if(selected.length!==1)return;
- const w=wrapperOf(selected[0]),value=String(Math.max(-180,Math.min(180,a)));
+ const w=wrapperOf(selected[0]),value=String(normalizeTransformValue(Math.max(-180,Math.min(180,a))));
  w.dataset.angle=value;renderTransform(selected[0]);
  ["angle","bldAngle"].forEach(id=>{const input=$(id);if(input)input.value=value});
  ["angleOut","bldAngleOut"].forEach(id=>{const output=$(id);if(output)output.textContent=value+"°"});
@@ -793,17 +857,17 @@ function moveElementDrag(e){
  const p=parentPoint(drag.els[0],e.clientX,e.clientY);
  if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>0.01)drag.moved=true;
  if(mode==="move"){
-   drag.items.forEach(item=>{const w=wrapperOf(item.el);w.dataset.tx=String(item.tx+p.x-drag.start.x);w.dataset.ty=String(item.ty+p.y-drag.start.y);renderTransform(item.el)});
+   drag.items.forEach(item=>{const w=wrapperOf(item.el);w.dataset.tx=String(normalizeTransformValue(item.tx+p.x-drag.start.x));w.dataset.ty=String(normalizeTransformValue(item.ty+p.y-drag.start.y));renderTransform(item.el)});
  }else if(mode==="rotate"&&drag.items.length===1){
    const item=drag.items[0],now=Math.atan2(p.y-drag.center.y,p.x-drag.center.x)*180/Math.PI,w=wrapperOf(item.el);
-   w.dataset.angle=String(item.angle+now-drag.startAngle);renderTransform(item.el);updateTreeSelection();
+   w.dataset.angle=String(normalizeTransformValue(item.angle+now-drag.startAngle));renderTransform(item.el);updateTreeSelection();
  }else if(mode==="resize"&&drag.items.length===1){
    const item=drag.items[0],next=vectorInUnrotatedAxes(p,drag.center,item.angle),w=wrapperOf(item.el);
    const deltaX=next.x-drag.startVector.x,deltaY=next.y-drag.startVector.y;
    const sideX=drag.startVector.x===0?Math.sign(deltaX):Math.sign(drag.startVector.x);
    const sideY=drag.startVector.y===0?Math.sign(deltaY):Math.sign(drag.startVector.y);
-   const sx=Math.max(0.02,Math.min(100,drag.startSx*(1+sideX*deltaX/(drag.width/2))));
-   const sy=Math.max(0.02,Math.min(100,drag.startSy*(1+sideY*deltaY/(drag.height/2))));
+   const sx=normalizeTransformValue(Math.max(0.02,Math.min(100,drag.startSx*(1+sideX*deltaX/(drag.width/2)))),0.1);
+   const sy=normalizeTransformValue(Math.max(0.02,Math.min(100,drag.startSy*(1+sideY*deltaY/(drag.height/2)))),0.1);
    w.dataset.sx=String(sx);w.dataset.sy=String(sy);renderTransform(item.el);
  }
 }
@@ -1941,6 +2005,7 @@ function flushSessionSave(){
    mode,
    animationsStopped:svgAnimationsStopped,
    imageConversionStrategy:imageConversionStrategy(),
+   roundTransformNumbers,
    animator:animatorEnabled?{
      frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
      frameIndex:animatorFrameIndex,
@@ -1962,6 +2027,10 @@ async function initializeSession(){
    const saved=await readSavedSession();
    continueSession=saved.enabled!==false;
    session=continueSession?saved.session:null;
+   if(session&&typeof session.roundTransformNumbers==="boolean"&&!roundTransformNumbersChangedByUser){
+     roundTransformNumbers=session.roundTransformNumbers;
+     $("roundTransformNumbers").checked=roundTransformNumbers;
+   }
    let localStrategy=null;
    try{
      const value=localStorage.getItem("imageConversionStrategy");
@@ -1975,9 +2044,11 @@ async function initializeSession(){
      if(["vectorized","pixelized"].includes(result?.strategy))persistedStrategy=result.strategy;
    }
    const sessionStrategy=session&&["vectorized","pixelized"].includes(session.imageConversionStrategy)?session.imageConversionStrategy:null;
-   const strategy=sessionStrategy||localStrategy||persistedStrategy;
+   const strategy=persistedStrategy||localStrategy||sessionStrategy;
    if(strategy){
      document.querySelector(`input[name="imageConversionStrategy"][value="${strategy}"]`).checked=true;
+     try{localStorage.setItem("imageConversionStrategy",strategy)}
+     catch(error){console.warn("Could not save the restored image conversion preference:",error)}
      if(typeof api?.set_image_conversion_strategy==="function"&&strategy!==persistedStrategy){
        const result=await api.set_image_conversion_strategy(strategy);
        if(result?.error)throw new Error(result.error);
@@ -2055,6 +2126,7 @@ async function initializeSession(){
    if(codeEnabled)syncCodeFromVisual();
  }
  sessionReady=true;
+ if(roundTransformNumbersChangedByUser)scheduleSessionSave();
 }
 $("continueSession").addEventListener("change",async event=>{
  continueSession=event.target.checked;
@@ -2414,7 +2486,7 @@ $("codeReplaceInput").addEventListener("keydown",e=>{
 
 function nudgeSelection(dx,dy){
  const targets=topSelectedWrappers();if(!targets.length)return false;
- targets.forEach(w=>{w.dataset.tx=String((+w.dataset.tx||0)+dx);w.dataset.ty=String((+w.dataset.ty||0)+dy);renderTransform(w.firstElementChild);});
+ targets.forEach(w=>{w.dataset.tx=String(normalizeTransformValue((+w.dataset.tx||0)+dx));w.dataset.ty=String(normalizeTransformValue((+w.dataset.ty||0)+dy));renderTransform(w.firstElementChild);});
  updateTreeSelection();return true;
 }
 function rotateSelection(delta){
