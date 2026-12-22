@@ -890,6 +890,7 @@ function startElementDrag(e,host){
  else if(e.shiftKey)select(el,{additive:true});
  else if(!selected.includes(el))select(el);
  if(deselectedWithModifier)return;
+ if(builderEnabled&&codeEnabled&&selected.includes(el))navigateCodeToElement(el);
  const items=topSelectedWrappers().map(wrapper=>{
    const item=wrapper.firstElementChild;
    return item?{el:item,tx:+wrapper.dataset.tx||0,ty:+wrapper.dataset.ty||0,angle:+wrapper.dataset.angle||0,sx:+wrapper.dataset.sx||1,sy:+wrapper.dataset.sy||1}:null;
@@ -1179,9 +1180,15 @@ document.addEventListener("keydown",e=>{
  else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
  else if(e.key==="Escape"){treeSelectionAnchor=null;setSelection([])}
 });
-function serializeSvg(){
+function serializeSvg(codeTarget=null){
  if(!svg)return "";
  const clone=svg.cloneNode(true);
+ if(codeTarget&&svg.contains(codeTarget)){
+   const path=[];
+   for(let node=codeTarget;node!==svg;node=node.parentNode)path.unshift([...node.parentNode.childNodes].indexOf(node));
+   const target=path.reduce((node,index)=>node.childNodes[index],clone);
+   target.setAttribute("data-editor-code-target","selected");
+ }
  clone.removeAttribute("data-editor-stop-animations");
  clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],[data-editor-animator-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
@@ -1199,6 +1206,19 @@ function serializeSvg(){
  clone.querySelectorAll("[data-editor-key]").forEach(el=>el.removeAttribute("data-editor-key"));
  clone.removeAttribute("style");
  return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(clone);
+}
+function navigateCodeToElement(element){
+ if(!codeEnabled||codeDirty||!element||!svg?.contains(element))return;
+ const editor=$("codeEditor"),source=serializeSvg(element),marker='data-editor-code-target="selected"',markerIndex=source.indexOf(marker);
+ if(markerIndex<0)return;
+ const start=source.lastIndexOf("<",markerIndex),end=source.indexOf(">",markerIndex)+1-marker.length-1;
+ if(start<0||end<=0)return;
+ editor.setSelectionRange(start,end);
+ const lineNumber=editor.value.slice(0,start).split("\n").length-1;
+ const lineHeight=parseFloat(getComputedStyle(editor).lineHeight);
+ if(Number.isFinite(lineHeight))editor.scrollTop=lineNumber*lineHeight;
+ const highlight=$("codeHighlight");
+ if(highlight){highlight.scrollTop=editor.scrollTop;highlight.scrollLeft=editor.scrollLeft}
 }
 async function saveSvgDocument(data,name,status=$("codeStatus")){
  const say=t=>{if(status)status.textContent=t};
@@ -2507,6 +2527,7 @@ function setView(view){
    }
    updateViewLayout(codeEnabled && !(visualEnabled||builderEnabled||animatorEnabled));
    if(codeEnabled && !(visualEnabled||builderEnabled||animatorEnabled)) $("codeEditor")?.focus();
+   else if(codeEnabled&&builderEnabled&&selected.length)navigateCodeToElement(selected[0]);
    return;
  }
 }
