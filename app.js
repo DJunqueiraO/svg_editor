@@ -1430,7 +1430,7 @@ let visualEnabled=true,codeEnabled=false,builderEnabled=false,animatorEnabled=fa
 let pathCutterOn=false, pathCutterStroke=null, pathCutterShape="circle";
 let codeUndoStack=[],codeRedoStack=[],lastCodeSnapshot="",restoringCodeHistory=false;
 let continueSession=true,sessionReady=false,sessionSaveTimer=null,sessionWriteQueue=Promise.resolve();
-let animatorRig=[],animatorFrames=[],animatorFrameIndex=-1,animatorBaseSvg="",animatorSelectedId="",animatorPlayback=null,animatorDrag=null,animatorHistory=[],animatorHistoryIndex=-1,animatorCenter=null;
+let animatorRig=[],animatorFrames=[],animatorFrameIndex=-1,animatorBaseSvg="",animatorSelectedId="",animatorPlayback=null,animatorDrag=null,animatorHistory=[],animatorHistoryIndex=-1,animatorCenter=null,animatorTool="rotate";
 const ANIMATOR_CENTER_ID="@center";
 const SESSION_DATABASE="svg-editor-session",SESSION_STORE="state",SESSION_KEY="last-session";
 function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];codeUndoBytes=0;codeRedoBytes=0;lastCodeSnapshot=value;}
@@ -1474,8 +1474,9 @@ function resetAnimatorState(clearUi=true){
 function animatorHistoryState(){
  return JSON.stringify({
    pose:currentAnimatorPose(),
+   scales:currentAnimatorScales(),
    centerOffset:animatorCenter?{...animatorCenter.offset}:null,
-   frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
+   frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)})),
    frameIndex:animatorFrameIndex
  });
 }
@@ -1502,6 +1503,7 @@ function restoreAnimatorHistory(direction){
    animatorCenter.offset={x:Number(state.centerOffset.x)||0,y:Number(state.centerOffset.y)||0};
  }
  applyAnimatorAngles(state.pose);
+ applyAnimatorScales(state.scales);
  renderAnimatorFrames();scheduleSessionSave();
  return true;
 }
@@ -1569,7 +1571,7 @@ function readAnimatorRig({saveBase=true}={}){
    const baseSvgMatrix=multiplyMatrix(rootInverse,matrixFromSvg(wrapperCtm));
    const bone={
      key:pivot.id?`pivot:${pivot.id}:${pivotIndex}`:`pivot-index:${pivotIndex}`,
-     childId,parentId,pivot,point,element:childMatches[0],wrapper,angle:0,
+     childId,parentId,pivot,point,element:childMatches[0],wrapper,angle:0,scaleX:1,scaleY:1,
      baseMatrix:baseSvgMatrix,baseTransform:wrapper.getAttribute("transform")
    };
    if(!byChild.has(childId))byChild.set(childId,[]);
@@ -1646,10 +1648,14 @@ function readAnimatorRig({saveBase=true}={}){
 function getAnimatorJointScreenPoint(bone){
  const rootCtm=svg?.getScreenCTM();
  if(!rootCtm)return null;
+ const point=animatorJointSvgPoint(bone);
+ const screenPoint=transformPoint(matrixFromSvg(rootCtm),point.x,point.y);
+ return screenPoint;
+}
+function animatorJointSvgPoint(bone){
  const parentTransform=animatorWorldTransforms().get(bone.parentId)||matrix();
  const point=transformPoint(parentTransform,bone.point.x,bone.point.y);
- const screenPoint=transformPoint(matrixFromSvg(rootCtm),point.x+(animatorCenter?.offset.x||0),point.y+(animatorCenter?.offset.y||0));
- return screenPoint;
+ return{x:point.x+(animatorCenter?.offset.x||0),y:point.y+(animatorCenter?.offset.y||0)};
 }
 function animatorWorldTransforms(){
  const identity=matrix(),bonesByChild=new Map(),worldTransforms=new Map(),visiting=new Set();
@@ -1666,7 +1672,7 @@ function animatorWorldTransforms(){
      const parentTransform=bonesByChild.has(bone.parentId)?worldTransformFor(bone.parentId):identity;
      const joint=transformPoint(parentTransform,bone.point.x,bone.point.y);
      const around=multiplyMatrix(translateMatrix(joint.x,joint.y),
-      multiplyMatrix(rotateMatrix(bone.angle),translateMatrix(-joint.x,-joint.y)));
+      multiplyMatrix(rotateMatrix(bone.angle),multiplyMatrix(matrix(bone.scaleX,0,0,bone.scaleY,0,0),translateMatrix(-joint.x,-joint.y))));
      transform=multiplyMatrix(multiplyMatrix(around,parentTransform),transform);
    }
    visiting.delete(childId);
@@ -1812,8 +1818,23 @@ function selectAnimatorCenter(){
  renderAnimatorTree();applyAnimatorPose();
 }
 function currentAnimatorPose(){return Object.fromEntries(animatorRig.map(bone=>[bone.key,bone.angle]))}
+function currentAnimatorScales(){return Object.fromEntries(animatorRig.map(bone=>[bone.key,{x:bone.scaleX,y:bone.scaleY}]))}
+function animatorScaleValue(value,fallback=1){
+ const scale=Number(value);
+ return Number.isFinite(scale)?Math.max(.01,Math.min(100,scale)):fallback;
+}
+function cloneAnimatorScales(scales){
+ return Object.fromEntries(Object.entries(scales||{}).map(([key,value])=>[key,{x:animatorScaleValue(value?.x),y:animatorScaleValue(value?.y)}]));
+}
 function applyAnimatorAngles(angles){
  animatorRig.forEach(bone=>{bone.angle=normalizeAngle(Number(angles?.[bone.key]??angles?.[bone.childId])||0)});
+ applyAnimatorPose();
+}
+function applyAnimatorScales(scales){
+ animatorRig.forEach(bone=>{
+   const value=scales?.[bone.key]??scales?.[bone.childId];
+   bone.scaleX=animatorScaleValue(value?.x);bone.scaleY=animatorScaleValue(value?.y);
+ });
  applyAnimatorPose();
 }
 function renderAnimatorFrames(){
@@ -1823,7 +1844,8 @@ function renderAnimatorFrames(){
    button.classList.toggle("active",index===animatorFrameIndex);
    button.setAttribute("role","tab");button.setAttribute("aria-selected",String(index===animatorFrameIndex));
    const count=Object.values(frame.angles).filter(angle=>Math.abs(Number(angle)||0)>.01).length;
-   button.innerHTML=`<strong>Frame ${index+1}</strong><span>${count} joint(s) posed</span>`;
+   const resized=Object.values(frame.scales||{}).filter(scale=>Math.abs((Number(scale?.x)||1)-1)>.01||Math.abs((Number(scale?.y)||1)-1)>.01).length;
+   button.innerHTML=`<strong>Frame ${index+1}</strong><span>${count} joint(s), ${resized} resized</span>`;
    button.title=`Select frame ${index+1}`;button.onclick=()=>selectAnimatorFrame(index);host.append(button);
  });
  $("animatorSaveAnimated").disabled=animatorFrames.length===0;
@@ -1834,12 +1856,12 @@ function renderAnimatorFrames(){
 function selectAnimatorFrame(index){
  if(index<0||index>=animatorFrames.length)return;
  if(animatorPlayback)stopAnimatorPlayback();
- animatorFrameIndex=index;applyAnimatorAngles(animatorFrames[index].angles);renderAnimatorFrames();scheduleSessionSave();
+ animatorFrameIndex=index;applyAnimatorAngles(animatorFrames[index].angles);applyAnimatorScales(animatorFrames[index].scales);renderAnimatorFrames();scheduleSessionSave();
 }
 function saveAnimatorPose(){
  if(!animatorRig.length){animatorStatus("Read the SVG pivot connections first.",true);return}
  if(animatorPlayback)stopAnimatorPlayback();
- animatorFrames.push({angles:currentAnimatorPose()});animatorFrameIndex=animatorFrames.length-1;
+ animatorFrames.push({angles:currentAnimatorPose(),scales:currentAnimatorScales()});animatorFrameIndex=animatorFrames.length-1;
  renderAnimatorFrames();animatorStatus(`Saved frame ${animatorFrameIndex+1}.`);
  recordAnimatorHistory();
  scheduleSessionSave();
@@ -1855,11 +1877,43 @@ function changeAnimatorAngle(value,{record=true}={}){
  applyAnimatorPose();
  if(record)recordAnimatorHistory();
 }
+function resetAnimatorJoint(){
+ const bone=animatorRig.find(item=>item.key===animatorSelectedId);
+ if(!bone)return;
+ bone.angle=0;bone.scaleX=1;bone.scaleY=1;
+ if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex]){
+   animatorFrames[animatorFrameIndex].angles=currentAnimatorPose();
+   animatorFrames[animatorFrameIndex].scales=currentAnimatorScales();renderAnimatorFrames();
+ }
+ applyAnimatorPose();recordAnimatorHistory();
+}
+function changeAnimatorScale(bone,scaleX,scaleY,{record=true}={}){
+ if(!bone)return;
+ bone.scaleX=animatorScaleValue(scaleX,.01);
+ bone.scaleY=animatorScaleValue(scaleY,.01);
+ if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex]){
+   animatorFrames[animatorFrameIndex].scales=currentAnimatorScales();
+   renderAnimatorFrames();
+ }
+ applyAnimatorPose();
+ if(record)recordAnimatorHistory();
+}
+function setAnimatorTool(tool){
+ if(!["rotate","resize"].includes(tool))return;
+ animatorTool=tool;
+ for(const [id,value] of [["animatorRotateMode","rotate"],["animatorResizeMode","resize"]]){
+   const button=$(id),active=value===tool;
+   button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));
+ }
+ $("animatorCanvas").classList.toggle("animator-resize",tool==="resize");
+ $("animatorCanvas").style.cursor=tool==="resize"?"nwse-resize":"crosshair";
+}
 function resetAnimatorPose(){
  if(!animatorRig.length)return;
- animatorRig.forEach(bone=>bone.angle=0);
+ animatorRig.forEach(bone=>{bone.angle=0;bone.scaleX=1;bone.scaleY=1});
  if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex]){
-   animatorFrames[animatorFrameIndex].angles=currentAnimatorPose();renderAnimatorFrames();
+   animatorFrames[animatorFrameIndex].angles=currentAnimatorPose();
+   animatorFrames[animatorFrameIndex].scales=currentAnimatorScales();renderAnimatorFrames();
  }
  applyAnimatorPose();
  recordAnimatorHistory();
@@ -1878,26 +1932,32 @@ function toggleAnimatorPlayback(){
    const elapsed=performance.now()-started,step=Math.floor(elapsed/frameDuration);
    const index=(startIndex+step)%animatorFrames.length,progress=(elapsed%frameDuration)/frameDuration;
    const from=animatorFrames[index].angles,to=animatorFrames[(index+1)%animatorFrames.length].angles;
-   const angles={};
+   const fromScales=animatorFrames[index].scales||{},toScales=animatorFrames[(index+1)%animatorFrames.length].scales||{},angles={},scales={};
    animatorRig.forEach(bone=>{
      const start=Number(from[bone.key]??from[bone.childId])||0,end=Number(to[bone.key]??to[bone.childId])||0;
      angles[bone.key]=start+normalizeAngle(end-start)*progress;
+     const startScale=fromScales[bone.key]??fromScales[bone.childId]??{x:1,y:1};
+     const endScale=toScales[bone.key]??toScales[bone.childId]??{x:1,y:1};
+     const startX=animatorScaleValue(startScale.x),endX=animatorScaleValue(endScale.x);
+     const startY=animatorScaleValue(startScale.y),endY=animatorScaleValue(endScale.y);
+     scales[bone.key]={x:startX+(endX-startX)*progress,y:startY+(endY-startY)*progress};
    });
-   animatorFrameIndex=index;applyAnimatorAngles(angles);renderAnimatorFrames();
+   animatorFrameIndex=index;applyAnimatorAngles(angles);applyAnimatorScales(scales);renderAnimatorFrames();
  },1000/30);
 }
 function makeAnimatedSvg(){
  if(!animatorFrames.length)throw new Error("Add at least one animation frame first.");
- const savedPose=currentAnimatorPose(),savedIndex=animatorFrameIndex,frames=[];
+ const savedPose=currentAnimatorPose(),savedScales=currentAnimatorScales(),savedIndex=animatorFrameIndex,frames=[];
  try{
    animatorFrames.forEach(frame=>{
      applyAnimatorAngles(frame.angles);
+     applyAnimatorScales(frame.scales);
      const doc=new DOMParser().parseFromString(serializeSvg(),"image/svg+xml");
      if(doc.documentElement?.localName!=="svg")throw new Error("Could not serialize an animation frame.");
      frames.push(doc.documentElement);
    });
  }finally{
-   applyAnimatorAngles(savedPose);animatorFrameIndex=savedIndex;renderAnimatorFrames();
+   applyAnimatorAngles(savedPose);applyAnimatorScales(savedScales);animatorFrameIndex=savedIndex;renderAnimatorFrames();
  }
  const animated=frames[0].cloneNode(false),frameCount=frames.length;
  const keyTimes=frames.map((_,index)=>(index/frameCount).toString()).join(";");
@@ -1928,8 +1988,8 @@ async function saveAnimatorProject(){
  const project={
    format:"svg-editor-animation",version:1,sourceSvg:animatorBaseSvg,filename:currentSaveName,
    fps:Math.max(1,Math.min(60,Number($("animatorFps").value)||8)),
-   frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
-   frameIndex:animatorFrameIndex,pose:currentAnimatorPose(),
+   frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)})),
+   frameIndex:animatorFrameIndex,pose:currentAnimatorPose(),scales:currentAnimatorScales(),
    centerOffset:animatorCenter?{...animatorCenter.offset}:null
  };
  const content=JSON.stringify(project),name=currentSaveName.replace(/\.svg$/i,"")+".svgaproj",api=window.pywebview?.api;
@@ -1967,11 +2027,13 @@ async function loadAnimatorProject(file){
    if(animatorCenter&&project.centerOffset){
      animatorCenter.offset={x:Number(project.centerOffset.x)||0,y:Number(project.centerOffset.y)||0};
    }
-   animatorFrames=project.frames.map(frame=>({angles:{...(frame?.angles||{})}}));
+   animatorFrames=project.frames.map(frame=>({angles:{...(frame?.angles||{})},scales:cloneAnimatorScales(frame?.scales)}));
    $("animatorFps").value=String(Math.max(1,Math.min(60,Number(project.fps)||8)));
    animatorFrameIndex=Number.isInteger(project.frameIndex)&&project.frameIndex>=0&&project.frameIndex<animatorFrames.length?project.frameIndex:-1;
    if(project.pose&&typeof project.pose==="object")applyAnimatorAngles(project.pose);
    else if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex])applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
+   if(project.scales&&typeof project.scales==="object")applyAnimatorScales(project.scales);
+   else if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex])applyAnimatorScales(animatorFrames[animatorFrameIndex].scales);
    renderAnimatorFrames();resetAnimatorHistory();scheduleSessionSave();animatorStatus(`Loaded project with ${animatorFrames.length} frame(s).`);
  }catch(error){animatorStatus(`Could not load project: ${error.message||String(error)}`,true)}
 }
@@ -1988,6 +2050,7 @@ function animatorPointerDown(event){
  const handleBone=jointHandle&&animatorRig.find(item=>item.key===jointHandle.getAttribute("data-animator-joint"));
  if(handleBone){
    event.preventDefault();selectAnimatorBone(handleBone.key);
+   if(animatorTool==="resize"){beginAnimatorResize(handleBone,event);event.currentTarget.setPointerCapture?.(event.pointerId);return}
    const pivot=getAnimatorJointScreenPoint(handleBone);if(!pivot)return;
    animatorDrag={bone:handleBone,startAngle:Math.atan2(event.clientY-pivot.y,event.clientX-pivot.x)*180/Math.PI,angle:handleBone.angle,moved:false};
    event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -1997,9 +2060,20 @@ function animatorPointerDown(event){
  const bone=animatorBoneForTarget(target);
  if(!bone)return;
  event.preventDefault();selectAnimatorBone(bone.key);
+ if(animatorTool==="resize"){beginAnimatorResize(bone,event);event.currentTarget.setPointerCapture?.(event.pointerId);return}
  const pivot=getAnimatorJointScreenPoint(bone);if(!pivot)return;
  animatorDrag={bone,startAngle:Math.atan2(event.clientY-pivot.y,event.clientX-pivot.x)*180/Math.PI,angle:bone.angle,moved:false};
  event.currentTarget.setPointerCapture?.(event.pointerId);
+}
+function beginAnimatorResize(bone,event){
+ const point=userPointAt(event.clientX,event.clientY);
+ const rootCtm=svg?.getScreenCTM();if(!rootCtm)return;
+ const bounds=boundsInSvg(bone.element,rootCtm.inverse());
+ animatorDrag={
+   type:"resize",bone,startPoint:point,
+   scaleX:bone.scaleX,scaleY:bone.scaleY,
+   width:Math.max(bounds.right-bounds.left,1e-6),height:Math.max(bounds.bottom-bounds.top,1e-6),moved:false
+ };
 }
 function animatorBoneForTarget(target){
  for(let element=target;element&&element!==svg;element=element.parentElement){
@@ -2017,6 +2091,15 @@ function animatorPointerMove(event){
    animatorCenter.offset=next;applyAnimatorPose();
    return;
  }
+ if(animatorDrag.type==="resize"){
+   const {bone,startPoint,width,height,scaleX,scaleY}=animatorDrag;
+   const point=userPointAt(event.clientX,event.clientY);
+   const nextX=Math.max(.01,Math.min(100,scaleX*(1+(point.x-startPoint.x)/width)));
+   const nextY=Math.max(.01,Math.min(100,scaleY*(1+(point.y-startPoint.y)/height)));
+   if(Math.abs(nextX-bone.scaleX)>.001||Math.abs(nextY-bone.scaleY)>.001)animatorDrag.moved=true;
+   changeAnimatorScale(bone,nextX,nextY,{record:false});
+   return;
+ }
  const {bone}=animatorDrag,pivot=getAnimatorJointScreenPoint(bone);if(!pivot)return;
  const angle=Math.atan2(event.clientY-pivot.y,event.clientX-pivot.x)*180/Math.PI;
  const nextAngle=animatorDrag.angle+normalizeAngle(angle-animatorDrag.startAngle);
@@ -2032,7 +2115,7 @@ $("animatorShowPivots").addEventListener("change",event=>$("animatorCanvas").cla
 $("animatorAngle").addEventListener("input",event=>changeAnimatorAngle(event.target.value,{record:false}));
 $("animatorAngle").addEventListener("change",recordAnimatorHistory);
 $("animatorAngleNumber").addEventListener("change",event=>changeAnimatorAngle(event.target.value));
-$("animatorReset").addEventListener("click",()=>changeAnimatorAngle(0));
+$("animatorReset").addEventListener("click",resetAnimatorJoint);
 $("animatorResetPose").addEventListener("click",resetAnimatorPose);
 $("animatorAddFrame").addEventListener("click",saveAnimatorPose);
 $("animatorSavePose").addEventListener("click",()=>saveAnimatorSvg(false));
@@ -2047,7 +2130,7 @@ $("animatorNext").addEventListener("click",()=>selectAnimatorFrame((animatorFram
 $("animatorDuplicateFrame").addEventListener("click",()=>{
  if(animatorFrameIndex<0)return;
  if(animatorPlayback)stopAnimatorPlayback();
- animatorFrames.splice(animatorFrameIndex+1,0,{angles:{...animatorFrames[animatorFrameIndex].angles}});
+ animatorFrames.splice(animatorFrameIndex+1,0,{angles:{...animatorFrames[animatorFrameIndex].angles},scales:cloneAnimatorScales(animatorFrames[animatorFrameIndex].scales)});
  selectAnimatorFrame(animatorFrameIndex+1);
  recordAnimatorHistory();
 });
@@ -2056,10 +2139,15 @@ $("animatorDeleteFrame").addEventListener("click",()=>{
  if(animatorPlayback)stopAnimatorPlayback();
  animatorFrames.splice(animatorFrameIndex,1);
  animatorFrameIndex=animatorFrames.length?Math.min(animatorFrameIndex,animatorFrames.length-1):-1;
- if(animatorFrameIndex>=0)applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
+ if(animatorFrameIndex>=0){
+   applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
+   applyAnimatorScales(animatorFrames[animatorFrameIndex].scales);
+ }
  renderAnimatorFrames();recordAnimatorHistory();scheduleSessionSave();
 });
 $("animatorPlay").addEventListener("click",toggleAnimatorPlayback);
+$("animatorRotateMode").addEventListener("click",()=>setAnimatorTool("rotate"));
+$("animatorResizeMode").addEventListener("click",()=>setAnimatorTool("resize"));
 $("animatorCanvas").addEventListener("pointerdown",animatorPointerDown);
 document.addEventListener("pointermove",animatorPointerMove);
 document.addEventListener("pointerup",animatorPointerUp);
@@ -2155,11 +2243,13 @@ function flushSessionSave(){
    imageConversionStrategy:imageConversionStrategy(),
    roundTransformNumbers,
    animator:animatorEnabled?{
-     frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
+     frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)})),
      frameIndex:animatorFrameIndex,
      selectedId:animatorSelectedId,
      fps:Number($("animatorFps").value)||8,
      pose:currentAnimatorPose(),
+     scales:currentAnimatorScales(),
+     tool:animatorTool,
      centerOffset:animatorCenter?{...animatorCenter.offset}:null
    }:null
  };
@@ -2268,7 +2358,7 @@ async function initializeSession(){
        const savedAnimator=session.animator;
        if(Array.isArray(savedAnimator.frames)){
          animatorFrames=savedAnimator.frames.filter(frame=>frame&&frame.angles&&typeof frame.angles==="object")
-           .map(frame=>({angles:{...frame.angles}}));
+           .map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)}));
        }
        $("animatorFps").value=String(Math.max(1,Math.min(60,Number(savedAnimator.fps)||8)));
        animatorSelectedId=typeof savedAnimator.selectedId==="string"?savedAnimator.selectedId:"";
@@ -2276,6 +2366,8 @@ async function initializeSession(){
          animatorRig.forEach(bone=>{bone.angle=normalizeAngle(Number(savedAnimator.pose[bone.key]??savedAnimator.pose[bone.childId])||0)});
          applyAnimatorPose();
        }
+       if(savedAnimator.scales&&typeof savedAnimator.scales==="object")applyAnimatorScales(savedAnimator.scales);
+       if(savedAnimator.tool==="resize"||savedAnimator.tool==="rotate")setAnimatorTool(savedAnimator.tool);
        animatorFrameIndex=Number.isInteger(savedAnimator.frameIndex)?savedAnimator.frameIndex:-1;
        if(animatorCenter&&session.animator.centerOffset){
          animatorCenter.offset={x:Number(session.animator.centerOffset.x)||0,y:Number(session.animator.centerOffset.y)||0};
@@ -2663,12 +2755,17 @@ function rotateSelection(delta){
  if(selected.length!==1)return false;const el=selected[0],w=wrapperOf(el);setAngle((+w.dataset.angle||0)+delta);return true;
 }
 document.addEventListener("keydown",e=>{
- if(!(visualEnabled||builderEnabled)||!svg)return;
+ if(!(visualEnabled||builderEnabled||animatorEnabled)||!svg)return;
  const target=e.target,tag=target?.tagName?.toLowerCase();
  if(["input","textarea","select"].includes(tag)||target?.isContentEditable)return;
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
  if(e.key==="Delete"||e.key==="Del"){if(deleteSelection())e.preventDefault();return;}
+ if(animatorEnabled){
+   if(!mod&&!e.altKey&&!e.shiftKey&&key==="r"){setAnimatorTool("rotate");e.preventDefault();return;}
+   if(!mod&&!e.altKey&&!e.shiftKey&&key==="e"){setAnimatorTool("resize");e.preventDefault();return;}
+   return;
+ }
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="m"){setMode("move");e.preventDefault();return;}
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="r"){setMode("rotate");e.preventDefault();return;}
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="e"){setMode("resize");e.preventDefault();return;}

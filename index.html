@@ -244,6 +244,10 @@
       <hr>
       <h3>Selected Joint / Center</h3>
       <div id="animatorSelected" class="selected">None</div>
+      <div class="tools animator-tools" role="group" aria-label="Animator tool">
+        <button id="animatorRotateMode" class="active" type="button" aria-pressed="true">Rotate <kbd>R</kbd></button>
+        <button id="animatorResizeMode" type="button" aria-pressed="false">Resize <kbd>E</kbd></button>
+      </div>
       <label for="animatorAngle">Angle <output id="animatorAngleOut">0°</output></label>
       <input id="animatorAngle" type="range" min="-180" max="180" value="0">
       <input id="animatorAngleNumber" type="number" min="-180" max="180" value="0" aria-label="Joint angle">
