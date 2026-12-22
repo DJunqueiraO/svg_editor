@@ -1,0 +1,293 @@
+Ajustes:
+- Ao fechar e abrir a aplicação, a opção que escolhi em image conversion strategy não persistiu, deve persistir, ajuste para que a opção escolhida persista se estiver continue where you left off
+
+Feature Animator:
+- Além de visual, code e builder adicione a pagina Animator
+
+Verifique o svg "base_male.svg" -> <circle cx="..." cy="..." r=".5" fill="white" class="pivot" connection="..."/>, essa tag deve funcionar da seguinte forma:
+- O atributo "connection" deve ser usado para conectar um elemento a outro elemento do SVG, de forma que caso ele gire seu giro obedecerá o eixo do pivot preso ao anterior, e ele não pode se mover se soltando do anterior(Mesma logica do pivot animator).
+Explicação do chatgpt para ajudar "O ponto principal é explicar ao Copilot que você não quer simplesmente um editor de rotação de elementos SVG. Você quer um **sistema de animação esquelética (2D Skeletal Animation)**, semelhante ao Pivot Animator, mas cuja estrutura do esqueleto é definida diretamente dentro do SVG.
+
+O atributo `connection` deve estabelecer uma hierarquia de articulações. Cada parte do corpo acompanha a transformação da parte à qual está conectada, preservando a posição da articulação durante rotações.
+
+Abaixo está uma especificação mais detalhada, organizada para o Copilot implementar a funcionalidade.
+
+# Implementação: SVG Pivot Animator
+
+## 1. Persistência das configurações
+
+Corrigir a persistência da opção `Image Conversion Strategy`.
+
+- Ao selecionar uma estratégia de conversão, salvar imediatamente a escolha nas configurações persistentes da aplicação.
+- Ao fechar e abrir a aplicação, restaurar a última estratégia selecionada.
+- Essa persistência deve respeitar a opção `Continue Where You Left Off`.
+- Quando `Continue Where You Left Off` estiver habilitado, restaurar também a estratégia de conversão escolhida na última sessão.
+- Não restaurar apenas o valor visual do seletor: a estratégia restaurada deve ser efetivamente utilizada pelo mecanismo de conversão.
+
+## 2. Nova página: Animator
+
+Adicionar uma nova página chamada `Animator` à aplicação, juntamente com as páginas existentes:
+
+- Visual
+- Code
+- Builder
+- Animator
+
+A página Animator será um editor de animação 2D baseado em SVG, utilizando um sistema de articulações e hierarquia de pivots semelhante ao Pivot Animator.
+
+O objetivo é permitir importar um personagem SVG articulado, manipular suas partes individualmente, criar poses e produzir animações.
+
+## 3. Sistema de articulações SVG
+
+Utilizar o SVG `base_male.svg` como referência para a implementação.
+
+O sistema utiliza círculos especiais identificados pela classe `pivot`:
+
+```
+<circle
+    cx="2.5"
+    cy="0"
+    r=".5"
+    fill="white"
+    class="pivot"
+    connection="left_biceps+left_shoulder"
+/>
+```
+
+Cada elemento SVG pode conter um ou mais pivots.
+
+O atributo `connection` estabelece a conexão entre duas partes do personagem.
+
+A sintaxe será:
+
+`connection="ELEMENTO_FILHO+ELEMENTO_PAI"`
+
+Exemplo:
+
+`connection="left_biceps+left_shoulder"`
+
+Significa que `left_biceps` está conectado a `left_shoulder`.
+
+O círculo pivot representa o ponto exato de articulação entre essas duas partes.
+
+### 3.1. Funcionamento das conexões
+
+O sistema deve interpretar os pivots e construir automaticamente uma hierarquia de articulações.
+
+Exemplo:
+
+```
+body
+ ├── torso
+ │    ├── torax
+ │    ├── belly
+ │    │    └── pelvis
+ │    └── neck
+ │         └── head
+ │
+ ├── left_arm
+ │    └── left_shoulder
+ │         └── left_biceps
+ │              └── left_forearm
+ │                   └── left_hand
+ │
+ ├── right_arm
+ │    └── right_shoulder
+ │         └── right_biceps
+ │              └── right_forearm
+ │                   └── right_hand
+ │
+ ├── left_leg
+ │    └── left_thigh
+ │         └── left_shin
+ │              └── left_foot
+ │
+ └── right_leg
+      └── right_thigh
+           └── right_shin
+                └── right_foot
+```
+
+A hierarquia deve ser derivada das conexões existentes no SVG, não de nomes fixos ou de uma estrutura previamente programada.
+
+### 3.2. Sistema de rotação
+
+Este é o comportamento mais importante da implementação.
+
+Quando uma parte é rotacionada, ela deve girar em torno do pivot que a conecta à parte anterior.
+
+Exemplo: ao rotacionar `left_biceps`, sua rotação deve acontecer em torno do ponto de conexão com `left_shoulder`.
+
+O pivot deve permanecer exatamente na mesma posição global durante a rotação.
+
+A parte conectada deve acompanhar a transformação do pai, preservando a articulação.
+
+Isso significa que:
+
+- O braço superior pode girar em torno do ombro.
+- O antebraço pode girar em torno do cotovelo.
+- A mão pode girar em torno do pulso.
+- A perna pode girar em torno do quadril.
+- A canela pode girar em torno do joelho.
+- O pé pode girar em torno do tornozelo.
+- A cabeça pode girar em torno do pescoço.
+
+Quando uma parte superior é rotacionada, todos os seus descendentes devem acompanhar o movimento, preservando suas conexões.
+
+Por exemplo, ao girar `left_biceps`, o antebraço e a mão também devem acompanhar o deslocamento do cotovelo, sem perder suas próprias articulações.
+
+### 3.3. Implementação matemática
+
+Não utilizar simplesmente `transform="rotate(angle)"` em cada elemento, pois isso fará com que os elementos girem em torno de seus próprios sistemas de coordenadas.
+
+Implementar transformações hierárquicas utilizando matrizes SVG.
+
+Para cada articulação:
+
+1. Identificar as coordenadas locais do pivot.
+2. Converter o ponto de articulação para coordenadas globais utilizando as matrizes acumuladas dos elementos.
+3. Aplicar a rotação ao elemento filho em torno desse ponto global.
+4. Converter a transformação para o espaço local do elemento pai.
+5. Atualizar a matriz de transformação do elemento.
+6. Propagar a transformação aos descendentes.
+
+A transformação deve respeitar a matriz acumulada dos ancestrais.
+
+Conceitualmente, a rotação em torno de um pivot é:
+
+```
+T(pivot) * R(angle) * T(-pivot)
+```
+
+Em que:
+
+- `T(pivot)` desloca o sistema de coordenadas até o ponto de articulação.
+- `R(angle)` executa a rotação.
+- `T(-pivot)` retorna ao sistema original.
+
+Quando houver transformações de ancestrais, utilizar as matrizes globais e suas inversas para converter corretamente as coordenadas.
+
+**Importante:** não modificar permanentemente as coordenadas originais dos desenhos durante a animação. As transformações devem ser aplicadas de maneira não destrutiva.
+
+## 4. Interação do Animator
+
+A interface deve apresentar:
+
+### Canvas
+
+- Exibir o personagem SVG.
+- Permitir zoom e movimentação da câmera.
+- Mostrar os pivots quando o modo de edição estiver ativo.
+- Permitir selecionar partes do corpo.
+- Permitir arrastar uma articulação para alterar a pose.
+- Atualizar o personagem em tempo real.
+
+### Seleção de articulações
+
+Ao selecionar uma parte:
+
+- Destacar a articulação correspondente.
+- Mostrar o nome do elemento selecionado.
+- Exibir seu ângulo atual.
+- Permitir rotação por arraste do mouse.
+- Permitir ajuste numérico do ângulo.
+- Permitir redefinir a rotação para zero.
+
+### Hierarquia
+
+Criar um painel mostrando a estrutura hierárquica do personagem.
+
+Permitir selecionar qualquer parte diretamente pela árvore.
+
+As partes devem respeitar as conexões definidas no SVG.
+
+## 5. Timeline e animação
+
+Implementar uma timeline para criação de animações.
+
+Funcionalidades:
+
+- Criar e remover keyframes.
+- Registrar a pose completa do personagem em cada keyframe.
+- Controlar a duração da animação.
+- Definir FPS.
+- Reproduzir e pausar.
+- Navegar entre frames.
+- Interpolar automaticamente os ângulos entre keyframes.
+- Permitir editar poses individuais sem alterar as demais.
+
+Cada keyframe deve armazenar os ângulos das articulações, e não uma cópia completa do SVG transformado.
+
+A interpolação deve considerar a menor distância angular entre dois ângulos, evitando rotações desnecessárias de 360 graus.
+
+## 6. Compatibilidade e exportação
+
+- Preservar o SVG original.
+- Não remover IDs, classes ou atributos `connection`.
+- Não modificar permanentemente os desenhos durante a edição.
+- Permitir salvar e reabrir projetos de animação.
+- Permitir exportar a animação em SVG animado, quando compatível com os recursos implementados.
+- Permitir exportar spritesheets ou sequências de frames.
+
+## 7. Regras importantes
+
+- Não implementar uma solução baseada em partes desenhadas manualmente dentro do código.
+- O sistema deve funcionar com qualquer SVG que siga a convenção de pivots e conexões.
+- A estrutura deve ser descoberta automaticamente pela leitura do XML.
+- Elementos sem pivot devem continuar sendo exibidos normalmente.
+- Detectar conexões inválidas, IDs inexistentes, ciclos e pivots ambíguos.
+- Não permitir que uma articulação se desprenda da parte à qual está conectada.
+- Não alterar o funcionamento das páginas Visual, Code e Builder.
+
+O resultado esperado é um Pivot Animator integrado à aplicação, no qual o próprio SVG contém as informações necessárias para definir o esqueleto do personagem e o editor interpreta essas informações para permitir a criação de animações articuladas.
+
+## **Uma observação importante sobre seu SVG**
+
+Analisando sua estrutura, há um detalhe que o Copilot precisa considerar: **o círculo pivot não está necessariamente dentro do elemento filho que ele conecta**.
+
+Por exemplo:
+
+```
+<g id="left_arm" transform="translate(0,11)">
+    <circle cx="6" cy="0" class="pivot"
+            connection="left_arm+torso"/>
+```
+
+Nesse caso, o pivot está dentro de `left_arm`, mas conecta `left_arm` ao `torso`, que é seu elemento pai.
+
+Isso é diferente de:
+
+```
+<g id="left_biceps" transform="translate(1,4)">
+    <rect .../>
+    <circle cx="2.5" cy="0" class="pivot"
+            connection="left_biceps+left_shoulder"/>
+</g>
+```
+
+Aqui o pivot está dentro do próprio `left_biceps`.
+
+O algoritmo precisa procurar o elemento pelo ID indicado em `connection`, e não presumir que o círculo estará sempre dentro do elemento filho ou do elemento pai.
+
+## **Como deve funcionar visualmente**
+
+[Pivot Animator 4.2.8 Download for Windows | FileEagle](https://images.openai.com/static-rsc-4/K0r0nM_vUYANa-7e23sxh9LMWybhDWjc1lAQK5oiyNxZFegmW3JRPB_70Zf1mmW8iqsDTdeueaslH4uqA7ymhLtaLScXEiUcE3nBdX-OGsJMXbxKjsIC4lpiirz_4IsaeYjNJnya48aCg4M4oSO_b63ByhuQTOCYVpyJy31FZ0g?purpose=inline)
+
+[Comments - HoneHoneBone Editor by PANDAKO](https://images.openai.com/static-rsc-4/e7gkM87d8EalgRbbiPD3STVcGl2D5W44prk5cDStjcPksu7hd3RXWqzsMyY4STVvDsdcqi5KrAAFP4oT-RKBh6wGpmtGiRV-ybfbIYIMRNyZsvgAX6sTc4yTqeurKxjHnG-qKapg7SRt3SIpFiFS5skoGdvmxa9piC9YIKUS40M?purpose=inline)
+
+[Doc:Cut-out Animation using Group Transformation Widget - Synfig Animation Studio](https://images.openai.com/static-rsc-4/u0mz3ECj01-nVBefzcrg7j5G1exyVSPtU2L3iB-HmDLse10_U_lbrfMioteMQ6m5OnKDwtcJnoVUH12P1TAN1kEtdCEjAMPLNQXfmYDKVnnSOe5duKUnT0A2U3hGkfwo5hyi4-AiE9PcP8Dfhh0YLKTr5hgS6OGCpBFzp3RT14E?purpose=inline)
+
+14
+
+O comportamento que eu recomendo é:
+
+1. **Modo Rig:** exibe os pivots e as conexões entre as partes.
+2. **Modo Pose:** permite arrastar as articulações para posicionar o personagem.
+3. **Modo Animate:** permite registrar poses na timeline e interpolar movimentos.
+
+Uma decisão de arquitetura que considero especialmente importante: mantenha separadas a estrutura original do SVG, a hierarquia do esqueleto e as transformações temporárias da animação. Assim, o Animator poderá manipular o personagem sem destruir seu SVG original.
+
+Isso também permitirá futuramente importar personagens diferentes, desde que sigam a mesma convenção de `pivot` e `connection`."
+
+- Assim como em Pivot animator, ao mover meu boneco svg, ele deve obedecer a hierarquia de pivots e conexões, mantendo a integridade do esqueleto e das articulações.
+-

@@ -35,6 +35,7 @@
 - A dedicated Path Cutter panel provides path editing tools.
 - Builder includes the Visual mode's **Selected Part** controls for rotation and reset, plus synchronized **Move**, **Rotate**, and **Resize** tools. Drag a part in the preview to move or rotate it; in Resize mode, drag from the part to scale it horizontally and vertically. `M`, `R`, and `E` select Move, Rotate, and Resize.
 - **Pixelize** rasterizes the visible composition at the configured grid cell size and replaces it with merged, grid-aligned rectangles. Its 0–100% color tolerance merges perceptually similar colors using CIELAB distance while keeping transparency levels separate. It preserves the `viewBox`, but flattens the original layers, shapes, and effects; use Undo to restore the previous SVG.
+- **Simplify** traces crisp-edged groups of solid-color rectangles, including animated sprite frames, into compact color-boundary paths. Shared edges are removed and straight boundary segments are merged. It preserves frame groups, CSS classes, supported SMIL animation elements, pixel geometry, and opacity, reports the character reduction, and supports Undo.
 
 ## Clip paths
 
