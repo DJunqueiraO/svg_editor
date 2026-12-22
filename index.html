@@ -9,8 +9,12 @@
     <button id="visualTab" class="tab active" type="button" aria-pressed="true">Visual</button>
     <button id="codeTab" class="tab" type="button" aria-pressed="false">Code</button>
     <button id="builderTab" class="tab" type="button" aria-pressed="false">Builder</button>
+    <button id="animatorTab" class="tab" type="button" aria-pressed="false">Animator</button>
   </nav>
   <div class="file-actions">
+    <button id="settings" class="icon-button" type="button" aria-label="Settings" title="Settings">
+      <img src="assets/cfg.svg" alt="">
+    </button>
     <button id="load" type="button">Load</button>
     <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden>
     <button id="import" type="button" disabled>Import</button>
@@ -18,6 +22,27 @@
     <button id="export" type="button" disabled>Save</button>
   </div>
 </header>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+  <form method="dialog">
+    <div class="settings-heading">
+      <h2 id="settingsTitle">Settings</h2>
+      <button class="settings-close" type="submit" aria-label="Close settings">×</button>
+    </div>
+    <fieldset class="strategy-options">
+      <legend>Image conversion strategy</legend>
+      <label><input type="radio" name="imageConversionStrategy" value="vectorized" checked> Vectorized</label>
+      <label><input type="radio" name="imageConversionStrategy" value="pixelized"> Pixelized</label>
+    </fieldset>
+    <fieldset class="strategy-options scaling-options">
+      <legend>Scaling</legend>
+      <label><input id="roundTransformNumbers" type="checkbox"> Round numbers</label>
+    </fieldset>
+    <fieldset class="strategy-options session-options">
+      <legend>Session</legend>
+      <label><input id="continueSession" type="checkbox" checked> Continue where you left off</label>
+    </fieldset>
+  </form>
+</dialog>
 <main>
   <section id="visualView" class="view-panel active-view">
     <aside>
@@ -25,6 +50,8 @@
       <div class="tree-toolbar"><button id="expandAll">Expand All</button><button id="collapseAll">Collapse All</button></div>
       <div id="parts" class="parts"><p class="muted">Load an SVG file.</p></div>
       <hr><h3>Selected Part</h3><div id="selectedName" class="selected">None</div>
+      <div class="tools selection-actions"><button id="groupSelection" type="button" title="Group selected parts (Ctrl+G)">Group</button><button id="ungroupSelection" type="button" title="Ungroup selected group (Ctrl+Shift+G)">Ungroup</button></div>
+      <p class="hint">Group is available when two or more selected parts share the same parent.</p>
       <div class="tools"><button id="moveMode" class="active">Move <kbd>M</kbd></button><button id="rotateMode">Rotate <kbd>R</kbd></button></div>
       <h3>Animations</h3>
       <div class="tools"><button id="stopAnimations" class="animation-toggle" type="button" aria-pressed="true" title="Animations enabled; click to pause">Animations</button></div>
@@ -54,9 +81,10 @@
         <div><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd><span>Undo / redo</span></div>
         <div><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd><span>Copy / paste</span></div>
         <div><kbd>Ctrl</kbd> + <kbd>A</kbd><span>Select all</span></div>
+        <div><kbd>Ctrl</kbd> + <kbd>G</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd><span>Group / ungroup</span></div>
         <div><kbd>Esc</kbd><span>Clear selection</span></div>
       </div>
-      <p class="hint">Click a part or select it in the tree. Drag to move or rotate according to the active mode. Shift-click to add or remove parts from the selection.</p>
+      <p class="hint">Click a part or select it in the tree. Shift-click in the tree selects a range; Ctrl/Cmd toggles items. Drag on empty canvas to marquee-select; hold Shift to add or Ctrl/Cmd to toggle.</p>
     </aside>
     <section id="stage"><div id="canvas" class="canvas" tabindex="0"><div class="empty">Load an SVG file to get started</div></div></section>
   </section>
@@ -68,6 +96,7 @@
         <section class="builder-selection">
           <strong>Selected Part</strong>
           <span id="bldSelectedName" class="selected">None</span>
+          <div class="builder-selection-actions"><button id="bldGroupSelection" type="button" title="Group selected parts (Ctrl+G)">Group</button><button id="bldUngroupSelection" type="button" title="Ungroup selected group (Ctrl+Shift+G)">Ungroup</button></div>
           <label for="bldAngle">Rotation <output id="bldAngleOut">0°</output></label>
           <input id="bldAngle" type="range" min="-180" max="180" value="0">
           <div class="builder-selection-actions">
@@ -80,7 +109,7 @@
             <button id="bldRotateMode" type="button" aria-pressed="false">Rotate <kbd>R</kbd></button>
             <button id="bldResizeMode" type="button" aria-pressed="false">Resize <kbd>E</kbd></button>
           </div>
-          <p class="hint">Choose a mode, then drag the selected part in the preview. Resize scales horizontally and vertically from the drag start point.</p>
+          <p class="hint">Choose a mode, then drag the selected part in the preview. Resize scales horizontally and vertically from the drag start point. Group combines selected sibling parts; Ungroup keeps their positions.</p>
         </section>
 
         <!-- PANEL 1 — SVG Shapes (independent scrolling) -->
@@ -119,6 +148,17 @@
           </div>
         </details>
 
+        <details class="builder-panel builder-panel-collapsible" open>
+          <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">Pivoter</h3></summary>
+          <p class="hint" style="margin-top:8px">Select two or more touching or overlapping parts and click Pivot to add a joint at their shared area. The first two selected parts are connected. Select one part to place the single rig center at its center.</p>
+          <div class="shape-grid pivot-tool-grid">
+            <button id="builderPivotTool" type="button" class="shape-btn" aria-label="Add pivot" title="Add a pivot at the shared area">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+              <span>Pivot</span>
+            </button>
+          </div>
+        </details>
+
         <!-- PANEL 2 — Path Cutter -->
         <details class="builder-panel builder-panel-collapsible" open>
           <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">Path Cutter</h3></summary>
@@ -150,6 +190,14 @@
             <input id="pixelizeColorTolerance" type="range" min="0" max="100" step="1" value="0">
             <p class="hint">0% keeps colors exact; higher values merge nearby CIELAB colors (up to ΔE 100). Transparency stays separate. This flattens layers and effects.</p>
             <button id="pixelizeButton" class="adv-btn pixelize-button" type="button" disabled>Pixelize SVG</button>
+          </div>
+        </details>
+
+        <details class="builder-panel builder-panel-collapsible" open>
+          <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">Simplify</h3></summary>
+          <div class="adv-scroll-wrap pixelize-controls">
+            <p class="hint">Trace rectangle boundaries and merge shared edges into compact color paths. Animated frames and their CSS classes stay intact.</p>
+            <button id="simplifyButton" class="adv-btn pixelize-button" type="button" disabled>Simplify SVG</button>
           </div>
         </details>
 
@@ -185,6 +233,47 @@
       <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="SVG code" placeholder="Load an SVG or paste code here..."></textarea>
     </div>
     <div id="codeError" class="code-error" role="status"></div>
+  </section>
+  <section id="animatorView" class="view-panel animator-view" hidden>
+    <aside class="animator-side">
+      <h3>Rig / Hierarchy</h3>
+      <button id="animatorRig" type="button">Read pivots</button>
+      <label class="animator-toggle"><input id="animatorShowPivots" type="checkbox" checked> Show pivots</label>
+      <div id="animatorStatus" class="animator-status" role="status">Load an SVG with pivot connections to begin.</div>
+      <div id="animatorTree" class="animator-tree"><p class="muted">No rig loaded.</p></div>
+      <hr>
+      <h3>Selected Joint / Center</h3>
+      <div id="animatorSelected" class="selected">None</div>
+      <div class="tools animator-tools" role="group" aria-label="Animator tool">
+        <button id="animatorRotateMode" class="active" type="button" aria-pressed="true">Rotate <kbd>R</kbd></button>
+        <button id="animatorResizeMode" type="button" aria-pressed="false">Resize <kbd>E</kbd></button>
+      </div>
+      <label for="animatorAngle">Angle <output id="animatorAngleOut">0°</output></label>
+      <input id="animatorAngle" type="range" min="-180" max="180" value="0">
+      <input id="animatorAngleNumber" type="number" min="-180" max="180" value="0" aria-label="Joint angle">
+      <div class="tools"><button id="animatorReset" type="button">Reset joint</button><button id="animatorResetPose" type="button">Reset pose</button></div>
+    </aside>
+    <section class="animator-workspace">
+      <div class="animator-canvas-wrap"><div id="animatorCanvas" class="canvas" tabindex="0"><div class="empty">Load an SVG to animate.</div></div></div>
+      <div class="animator-timeline">
+        <div class="animator-timeline-toolbar">
+          <strong>Frames</strong>
+          <label>FPS <input id="animatorFps" type="number" min="1" max="60" value="8"></label>
+          <button id="animatorPrev" type="button" title="Previous frame">◀</button>
+          <button id="animatorPlay" type="button">Play</button>
+          <button id="animatorNext" type="button" title="Next frame">▶</button>
+          <button id="animatorAddFrame" type="button">Add frame</button>
+          <button id="animatorDuplicateFrame" type="button">Duplicate</button>
+          <button id="animatorDeleteFrame" type="button">Delete</button>
+          <button id="animatorSavePose" type="button">Save pose</button>
+          <button id="animatorSaveProject" type="button" disabled>Save project</button>
+          <button id="animatorLoadProject" type="button">Load project</button>
+          <button id="animatorSaveAnimated" type="button" disabled>Save animated</button>
+        </div>
+        <div id="animatorFrames" class="animator-frames" role="tablist" aria-label="Animation frames"></div>
+        <input id="animatorProjectFile" type="file" accept=".svgaproj,application/json" hidden>
+      </div>
+    </section>
   </section>
 </main>
 <script src="app.js"></script></body></html>

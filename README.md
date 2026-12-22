@@ -41,18 +41,28 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 
 ## Usage
 
-1. Click **Load** and choose an SVG or a PNG, JPEG, WebP, BMP, or TIFF image. Raster images are automatically vectorized into an editable SVG.
+1. In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to both **Load** and **Import**. Vectorized raster images are traced into editable shapes; Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The pixel rectangles are grouped as one selectable part. Under **Scaling**, enable **Round numbers** to round numeric values in SVG transforms to one decimal place; this preference persists across application restarts independently of **Continue where you left off**.
+
+**Settings → Continue where you left off** is enabled by default. The editor automatically saves the current SVG, unsaved Code changes, filename, selection, view state, selected image conversion strategy, and **Round numbers** setting, then restores them on the next launch. The strategy is also saved as an application preference when changed. Disable session continuation to remove the saved editing session without clearing that preference.
 2. Select a part from the layer tree or click it directly.
 3. Use **Move** and drag the part to reposition it.
 4. Use **Rotate** and drag around the part's center, or adjust the rotation slider.
 5. In **Z-order**, use **Raise/Lower** to move one layer, or **Bring to front/Send to back** to move it to the top or bottom. To place a hand over a thigh, select the `lefthand` group in the tree (not an inner path) and choose **Bring to front**.
-6. Click **Save**. In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If the browser does not support a save dialog, the file is downloaded as `edited_artwork.svg`.
+6. Click **Save**. The suggested filename defaults to the name of the file loaded with **Load** (raster images use the same name with an `.svg` extension). In the native dialog, choose a folder and filename. The app remembers the last folders used for loading, importing, and saving, even after it is restarted. If no file has been loaded, the default is `edited_artwork.svg`.
 
-In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pixelize SVG** to rasterize the visible composition into merged rectangles. **Merge similar colors** controls perceptual CIELAB color tolerance from 0 (exact colors) to 100 (strong merging); transparency remains separate. The operation preserves the `viewBox`, but flattens the original layers and effects; use `Ctrl+Z` to undo it.
+In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pixelize SVG** to rasterize the visible composition into merged rectangles. **Merge similar colors** controls perceptual CIELAB color tolerance from 0 (exact colors) to 100 (strong merging); transparency remains separate. The operation preserves the `viewBox`, but flattens the original layers and effects; use `Ctrl+Z` to undo it. **Builder → Simplify** traces the boundaries of crisp-edged, solid-color rectangles into compact paths, merging shared edges rather than retaining a path segment for every rectangle. Animated frame groups, their CSS classes, and supported SMIL animation elements remain intact; the operation reports the character reduction and can be undone with `Ctrl+Z`.
 
 Builder also provides **Selected Part** controls for rotation and reset. Choose **Move**, **Rotate**, or **Resize** in the sidebar and drag the selected part in the preview; Resize scales horizontally and vertically from the drag start point. `M`, `R`, and `E` select Move, Rotate, and Resize.
 
+In **Builder → Pivoter**, select one part and click **Pivot** to place the rig's `connection="center"` pivot at the part's center. With two or more parts selected, the first two are connected and the pivot is automatically placed at the center of their shared bounding-box area, including a shared edge when they touch. A part may have multiple pivot connections at distinct positions; duplicate pivot positions and cycles are rejected before insertion. The editor also reports an error if the parts do not touch or overlap. In Visual and Builder, pivot markers can be selected and moved like other SVG elements. The editor prevents adding a second center pivot; pivot creation can be undone with `Ctrl+Z`.
+
 The **Animations** button in the Visual panel toggles SVG SMIL and CSS animations. Its green light means animations are enabled; the dimmed state means they are paused. The setting also applies to SVGs loaded later.
+
+## Animator
+
+The **Animator** page builds a 2D skeletal rig from SVG circles with `class="pivot"` and `connection="childId+parentId"`. The connection defines the child-to-parent hierarchy; each joint has its own angle, and connected parts and descendants follow while preserving the joint. A part may have multiple joints at distinct positions; their rotations are applied in SVG order. Duplicate joint positions, missing or ambiguous IDs, and cyclic connections are reported in the Animator panel. To define the whole-character move handle, add one `class="pivot"` circle with `connection="center"`, for example `<circle cx="5.5" cy="4.5" r=".5" fill="black" class="pivot" connection="center"/>`. The Animator locates a common group for the connected parts; dragging this handle moves that complete group without changing its pose. The older `class="pivot-center"` group convention remains supported. Use **Read pivots**, select a joint in the hierarchy, then use **Rotate (R)** to rotate around the anchor or **Resize (E)** and drag to scale the connected part from that anchor. Descendant joints move with the resized part, keeping the rig connected.
+
+Use **Add frame** to capture the current joint angles and sizes, select the frame tabs below the canvas to edit individual poses, and set playback FPS. Playback interpolates along the shortest angular distance and interpolates part sizes between frames. **Save pose** exports the current SVG pose; **Save animated** exports all frames as one SVG with discrete SMIL opacity animation. **Save project** and **Load project** preserve the source SVG, frame poses and sizes, FPS, and current pose in an editable `.svgaproj` file.
 
 The dashed blue frame shows the document's `viewBox` (the SVG's visible bounds, such as `0 0 78 143`) with an overlaid label. Drag the corner and edge handles to resize it; drag the center handle to reposition it. Enter precise Min X, Min Y, Width, and Height values in the sidebar's **SVG Dimensions (viewBox)** fields. SVGs without a `viewBox` get one calculated from their content when loaded. These edits are undoable with `Ctrl+Z`/`Ctrl+Y`, appear in the Code panel, and are included when saved. The frame and handles are never exported.
 
@@ -61,6 +71,7 @@ The editor wraps each selectable vector element in an SVG transform group. The o
 ## Keyboard shortcuts and navigation
 
 - `Ctrl+C`: copy selected parts; `Ctrl+V`: duplicate/paste; `Ctrl+Z`: undo; `Ctrl+Y`: redo; `Ctrl+A`: select all elements; `Esc`: clear the selection.
+- `Ctrl+G`: group selected sibling parts; `Ctrl+Shift+G`: ungroup while preserving position. In Visual/Builder, hold `Ctrl`/`Cmd` and click to toggle selection of only the SVG element directly under the pointer instead of its enclosing group; hold `Ctrl+Shift`/`Cmd+Shift` to toggle individual elements in a multi-selection. Clicking inside an already-selected group with either modifier deselects that group. Drag on empty canvas to marquee-select (left-to-right contains; right-to-left intersects), `Shift` adds to the selection, and `Ctrl`/`Cmd` toggles marquee hits. In the structure tree, `Shift` selects the range between clicked parts.
 - Pasting clones the selected part's top-level SVG child (including its parent groups and descendants), inserts the clone outside that original hierarchy at the root beside it, and selects the copied part.
 - Mouse wheel: scroll vertically; `Shift` + wheel: scroll horizontally; `Ctrl` + wheel: zoom.
 - The parts list is a hierarchical tree based on the SVG group structure, with expand/collapse controls.
@@ -74,7 +85,7 @@ The **Visual** and **Code** buttons at the top work as independent toggles. At l
 - **Visual off / Code on:** the code editor fills the window.
 - **Visual on / Code on:** both panels appear side by side, each using half of the available width.
 
-When both panels are open, valid code edits automatically update the visual preview after a short pause. **Apply Code** and `Ctrl+Enter` can also apply changes manually. Invalid SVG does not replace the current preview. Visual edits synchronize to Code when there are no pending code changes.
+When both panels are open, valid code edits automatically update the visual preview after a short pause. For large SVGs (over 250,000 characters or 5,000 lines), syntax highlighting and automatic preview are paused to keep editing responsive; use **Apply Code** or `Ctrl+Enter` to update the canvas. Invalid SVG does not replace the current preview. Visual edits synchronize to Code when there are no pending code changes.
 
 ### Visual mode shortcuts
 
@@ -95,6 +106,7 @@ Editing shortcuts are disabled when a text field or the Code editor has focus.
 - With Visual and Code open together, valid code edits automatically update the preview.
 - Visual edits synchronize to Code while moving or rotating and after completed operations.
 - The Code editor has its own edit history: `Ctrl+Z` undoes, and `Ctrl+Y` or `Ctrl+Shift+Z` redoes.
+- `Ctrl+/` toggles XML comments (`<!-- ... -->`) on the selected lines or the current line.
 - `Ctrl+A` selects all code; `Ctrl+S` saves the SVG; `Ctrl+Enter` applies the code explicitly.
 - The preview updates after a short delay to avoid rebuilding the SVG on every keystroke.
 

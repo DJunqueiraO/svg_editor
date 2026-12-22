@@ -35,6 +35,7 @@ rm -rf "$DIST_DIR" "$WORK_DIR"
   --add-data "$PROJECT_DIR/index.html;." \
   --add-data "$PROJECT_DIR/app.js;." \
   --add-data "$PROJECT_DIR/style.css;." \
+  --add-data "$PROJECT_DIR/assets;assets" \
   --collect-all webview \
   --collect-all vtracer \
   "$PROJECT_DIR/run.py"

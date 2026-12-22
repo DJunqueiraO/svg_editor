@@ -2,8 +2,9 @@
 
 ## Load and import
 
-- **Load** replaces the current document with the selected SVG or image.
-- **Import** accepts multiple files and adds each file's content inside a `<g id="filename">` group without replacing the current root element or `viewBox`. Raster images are vectorized and grouped in the same way.
+- In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to raster images loaded or imported. Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The rectangles start grouped as one part; expand the structure tree or ungroup them to edit individual rectangles. **Load** replaces the current document.
+- **Continue where you left off** is enabled by default. It automatically saves the current SVG, unsaved Code edits, filename, selected part, and view state locally and restores the session on the next launch. Turning it off deletes the saved session.
+- **Import** accepts multiple files and adds each file's content inside a `<g id="filename">` group without replacing the current root element or `viewBox`. Raster images use the selected conversion strategy and are grouped in the same way.
 - In the desktop app, native file dialogs remember the last folders used for loading, importing, and saving, even after the app is restarted.
 - The **Animations** button in the Visual panel toggles SVG animation playback: illuminated means animations are enabled; dimmed means they are paused. The setting also applies to SVGs loaded or updated later.
 - If Code is empty on startup, a basic SVG template is created automatically.
@@ -11,14 +12,18 @@
 ## Modes (tabs)
 
 - **Visual**: edit directly on the drawing canvas (select, move, rotate, zoom/pan, and adjust the `viewBox` frame).
-- **Code**: text editor with basic syntax highlighting for SVG and embedded CSS. When both panels are active, edits synchronize with Visual/Builder after a short debounce.
+- **Code**: text editor with basic syntax highlighting for SVG and embedded CSS. For large SVGs (over 250,000 characters or 5,000 lines), highlighting and automatic preview are paused to keep editing responsive; use **Apply Code** to update Visual/Builder.
 - **Builder**: tools and shapes in a sidebar with a preview. Use it to insert elements and resources into `defs` without editing XML manually.
 
 **Code + Visual** and **Code + Builder** can be used in split view.
 
+In **Builder → Simplify**, trace crisp-edged SVG rectangle groups into compact paths by merging shared edges. The appearance, animated frame groups, CSS classes, and supported SMIL animation elements are preserved. The status shows the character reduction; use `Ctrl+Z` to undo.
+
+In Visual and Builder, drag on empty canvas to select parts with a marquee (left-to-right contains; right-to-left intersects). Hold **Shift** to add and **Ctrl/Cmd** to toggle selection. In the structure tree, **Shift-click** selects the range between the last clicked part and the new one. **Group** combines selected siblings into `<g>`; **Ungroup** preserves their on-canvas positions, including group transforms. Shortcuts: **Ctrl/Cmd+G** and **Ctrl/Cmd+Shift+G**.
+
 ## Save / export
 
-- Click **Save** to export the SVG (uses a native save dialog when available; otherwise, the browser downloads the file).
+- Click **Save** to export the SVG. The suggested filename defaults to the file loaded with **Load**; raster images use the same name with an `.svg` extension. Before any file is loaded, it defaults to `edited_artwork.svg`. A native save dialog is used when available; otherwise, the browser downloads the file.
 - Shortcut: `Ctrl+S` (or `Cmd+S`).
 
 ## Tips

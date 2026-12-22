@@ -2,6 +2,7 @@
 """Open the SVG editor in a native window using the GTK backend."""
 import base64
 import binascii
+from io import BytesIO
 import json
 import logging
 import os
@@ -21,6 +22,10 @@ class EditorApi:
     def __init__(self):
         self.window = None
         self.last_directories = {"load": None, "import": None, "save": None}
+        self.continue_session = True
+        self.image_conversion_strategy = "vectorized"
+        self.round_transform_numbers = False
+        self.round_transform_numbers_configured = False
         self.settings_file = self._settings_file()
         self._load_settings()
 
@@ -50,6 +55,14 @@ class EditorApi:
             directory = settings.get(purpose)
             if isinstance(directory, str) and Path(directory).expanduser().is_dir():
                 self.last_directories[purpose] = Path(directory).expanduser()
+        if isinstance(settings.get("continue_session"), bool):
+            self.continue_session = settings["continue_session"]
+        strategy = settings.get("image_conversion_strategy")
+        if isinstance(strategy, str) and strategy in {"vectorized", "pixelized"}:
+            self.image_conversion_strategy = strategy
+        if isinstance(settings.get("round_transform_numbers"), bool):
+            self.round_transform_numbers = settings["round_transform_numbers"]
+            self.round_transform_numbers_configured = True
 
     def _save_settings(self):
         try:
@@ -58,12 +71,99 @@ class EditorApi:
                 purpose: str(directory) if directory else None
                 for purpose, directory in self.last_directories.items()
             }
+            settings["continue_session"] = self.continue_session
+            settings["image_conversion_strategy"] = self.image_conversion_strategy
+            if self.round_transform_numbers_configured:
+                settings["round_transform_numbers"] = self.round_transform_numbers
             self.settings_file.write_text(
                 json.dumps(settings, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            return True
         except OSError as exc:
             logging.warning("Could not save folder preferences: %s", exc)
+            return False
+
+    @property
+    def session_file(self):
+        return self.settings_file.with_name("session.json")
+
+    def set_continue_session(self, enabled):
+        """Enable or disable session restoration and persistence."""
+        if not isinstance(enabled, bool):
+            return {"error": "The session setting must be a boolean."}
+        self.continue_session = enabled
+        if not self._save_settings():
+            return {"error": "Could not save the session setting."}
+        if not enabled:
+            try:
+                self.session_file.unlink(missing_ok=True)
+            except OSError as exc:
+                return {"error": f"Could not remove the saved session: {exc}"}
+        return {"enabled": self.continue_session}
+
+    def get_image_conversion_strategy(self):
+        """Return the persisted raster-to-SVG conversion strategy."""
+        return {"strategy": self.image_conversion_strategy}
+
+    def set_image_conversion_strategy(self, strategy):
+        """Persist the selected raster-to-SVG conversion strategy."""
+        if not isinstance(strategy, str) or strategy not in {"vectorized", "pixelized"}:
+            return {"error": "Invalid image conversion strategy."}
+        self.image_conversion_strategy = strategy
+        if not self._save_settings():
+            return {"error": "Could not save the image conversion strategy."}
+        return {"strategy": self.image_conversion_strategy}
+
+    def get_round_transform_numbers(self):
+        """Return the persisted SVG transform rounding preference."""
+        return {
+            "enabled": self.round_transform_numbers,
+            "configured": self.round_transform_numbers_configured,
+        }
+
+    def set_round_transform_numbers(self, enabled):
+        """Persist the SVG transform rounding preference."""
+        if not isinstance(enabled, bool):
+            return {"error": "The round numbers setting must be a boolean."}
+        self.round_transform_numbers = enabled
+        self.round_transform_numbers_configured = True
+        if not self._save_settings():
+            return {"error": "Could not save the round numbers setting."}
+        return self.get_round_transform_numbers()
+
+    def get_session_state(self):
+        """Return the saved editing session when session continuation is enabled."""
+        if not self.continue_session:
+            return {"enabled": False, "session": None}
+        try:
+            session = json.loads(self.session_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            session = None
+        except (OSError, json.JSONDecodeError) as exc:
+            logging.warning("Could not read the saved editing session: %s", exc)
+            return {"error": f"Could not read the saved editing session: {exc}"}
+        if session is not None and not isinstance(session, dict):
+            return {"error": "The saved editing session has an invalid format."}
+        return {"enabled": True, "session": session}
+
+    def save_session(self, session):
+        """Atomically persist the current editor state."""
+        if not self.continue_session:
+            return {"saved": False, "disabled": True}
+        if not isinstance(session, dict):
+            return {"error": "The editing session has an invalid format."}
+        try:
+            content = json.dumps(session, ensure_ascii=False, separators=(",", ":"))
+            if len(content.encode("utf-8")) > 128 * 1024 * 1024:
+                return {"error": "The editing session exceeds the 128 MB limit."}
+            self.session_file.parent.mkdir(parents=True, exist_ok=True)
+            temporary_file = self.session_file.with_name(self.session_file.name + ".tmp")
+            temporary_file.write_text(content, encoding="utf-8")
+            os.replace(temporary_file, self.session_file)
+        except (OSError, TypeError, ValueError) as exc:
+            return {"error": f"Could not save the editing session: {exc}"}
+        return {"saved": True}
 
     def _remember_directory(self, purpose, directory):
         self.last_directories[purpose] = Path(directory)
@@ -73,10 +173,13 @@ class EditorApi:
         # Allows the frontend to confirm that the bridge is available.
         return {"ready": True}
 
-    def vectorize_image(self, image_data="", filename="image.png"):
-        """Convert a raster image to vector SVG using VTracer."""
+    def vectorize_image(self, image_data="", filename="image.png", mode="vectorized"):
+        """Convert a raster image to SVG using vector tracing or pixel rectangles."""
         if not image_data:
             return {"error": "No image data was received."}
+
+        if mode not in {"vectorized", "pixelized"}:
+            return {"error": "Invalid image conversion mode."}
 
         extension = Path(filename).suffix.lower()
         if extension not in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}:
@@ -90,6 +193,73 @@ class EditorApi:
             return {"error": "The image file is empty."}
         if len(image_bytes) > 32 * 1024 * 1024:
             return {"error": "The image exceeds the 32 MB limit."}
+
+        if mode == "pixelized":
+            try:
+                from PIL import Image
+            except ImportError:
+                return {"error": "Pixelized image conversion requires Pillow. Reinstall the app dependencies."}
+
+            try:
+                with Image.open(BytesIO(image_bytes)) as image:
+                    width, height = image.size
+                    if width * height > 4_000_000:
+                        return {"error": "The image exceeds the 4 million pixel limit for pixelized SVG conversion."}
+                    rgba_image = image.convert("RGBA")
+                    pixels = rgba_image.load()
+                    rectangles = [
+                        '<svg xmlns="http://www.w3.org/2000/svg" '
+                        f'width="{width}" height="{height}" '
+                        f'viewBox="0 0 {width} {height}" shape-rendering="crispEdges">',
+                        '<g data-pixelized-image="">',
+                    ]
+                    active_rectangles = {}
+
+                    def append_rectangle(rectangle):
+                        if len(rectangles) >= 100_002:
+                            return False
+                        x, y, rect_width, rect_height, color = rectangle
+                        red, green, blue, alpha = color
+                        attributes = (
+                            f'x="{x}" y="{y}" width="{rect_width}" height="{rect_height}" '
+                            f'fill="#{red:02X}{green:02X}{blue:02X}"'
+                        )
+                        if alpha < 255:
+                            attributes += f' fill-opacity="{alpha / 255:.10g}"'
+                        rectangles.append(f"<rect {attributes}/>")
+                        return True
+
+                    for y in range(height):
+                        row_runs = {}
+                        x = 0
+                        while x < width:
+                            color = pixels[x, y]
+                            end = x + 1
+                            while end < width and pixels[end, y] == color:
+                                end += 1
+                            if color[3]:
+                                key = (x, end - x, color)
+                                row_runs[key] = (x, y, end - x, 1, color)
+                            x = end
+
+                        for key, rectangle in active_rectangles.items():
+                            if key not in row_runs and not append_rectangle(rectangle):
+                                return {"error": "The image contains too many separate pixel blocks for an editable SVG."}
+                        next_active = {}
+                        for key, rectangle in row_runs.items():
+                            if key in active_rectangles:
+                                previous = active_rectangles[key]
+                                rectangle = (*previous[:3], previous[3] + 1, previous[4])
+                            next_active[key] = rectangle
+                        active_rectangles = next_active
+
+                    for rectangle in active_rectangles.values():
+                        if not append_rectangle(rectangle):
+                            return {"error": "The image contains too many separate pixel blocks for an editable SVG."}
+                    rectangles.extend(("</g>", "</svg>"))
+                    return {"svg": "".join(rectangles)}
+            except (OSError, ValueError, RuntimeError, Image.DecompressionBombError) as exc:
+                return {"error": f"Failed to create pixelized SVG: {exc}"}
 
         try:
             import vtracer
@@ -171,6 +341,35 @@ class EditorApi:
         if not files:
             return {"saved": False, "cancelled": True}
 
+        chosen = files[0] if isinstance(files, (list, tuple)) else files
+        path = Path(chosen)
+        self._remember_directory("save", path.parent)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return {"saved": False, "error": str(exc)}
+        return {"saved": True, "path": str(path)}
+
+    def save_animation_project(self, content="", suggested_name="animation.svgaproj"):
+        """Save editable Animator poses and their source SVG."""
+        name = suggested_name or "animation.svgaproj"
+        if not name.lower().endswith(".svgaproj"):
+            name += ".svgaproj"
+        if not content or not content.strip():
+            return {"saved": False, "error": "There is no animation project to save."}
+        if len(content.encode("utf-8")) > 128 * 1024 * 1024:
+            return {"saved": False, "error": "The animation project exceeds the 128 MB limit."}
+        dialog_options = {
+            "save_filename": name,
+            "file_types": ("SVG Animator project (*.svgaproj)",),
+        }
+        directory = self.last_directories["save"]
+        if directory and directory.is_dir():
+            dialog_options["directory"] = str(directory)
+        files = self.window.create_file_dialog(webview.FileDialog.SAVE, **dialog_options)
+        if not files:
+            return {"saved": False, "cancelled": True}
         chosen = files[0] if isinstance(files, (list, tuple)) else files
         path = Path(chosen)
         self._remember_directory("save", path.parent)
