@@ -924,14 +924,12 @@ async function inlineSvgGroupReferences(source,sourcePath){
      group.setAttribute("data-editor-external-href",href);
      group.setAttribute("data-editor-external-href-attribute",
        group.hasAttribute("href")?"href":"xlink:href");
-     group.style.setProperty("visibility","hidden","important");
-     group.style.setProperty("pointer-events","none","important");
      group.removeAttribute("href");
      group.removeAttributeNS("http://www.w3.org/1999/xlink","href");
      const visual=parsed.createElementNS(NS,"g");
      visual.setAttribute("data-editor-external-visual","");
      visual.style.setProperty("visibility","visible","important");
-     visual.style.setProperty("pointer-events","visiblePainted","important");
+     visual.style.setProperty("pointer-events","none","important");
      visual.setAttribute("aria-hidden","true");
      group.appendChild(visual);
      let target=visual;
@@ -1695,6 +1693,24 @@ function animatorWrapperFor(element){
  parent.insertBefore(wrapper,element);wrapper.appendChild(element);
  return wrapper;
 }
+function attachMatchingExternalVisual(element,partId){
+ const normalize=value=>value.toLowerCase().replace(/[^a-z0-9]/g,"");
+ const normalizedId=normalize(partId);
+ for(let host=element.parentElement;host&&host!==svg;host=host.parentElement){
+   if(!host.hasAttribute("data-editor-external-href"))continue;
+   const href=host.getAttribute("data-editor-external-href")||"";
+   const filename=href.split(/[?#]/,1)[0].split(/[\\/]/).pop()||"";
+   const stem=normalize(filename.replace(/\.svg$/i,""));
+   if(!stem||!normalizedId.endsWith(stem))continue;
+   [...host.querySelectorAll("[data-editor-external-visual]")].forEach(visual=>{
+     for(let ancestor=visual.parentElement;ancestor&&ancestor!==host;ancestor=ancestor.parentElement){
+       if(ancestor.hasAttribute("data-editor-external-href"))return;
+     }
+     element.appendChild(visual);
+   });
+   return;
+ }
+}
 function readAnimatorRig({saveBase=true}={}){
  if(!svg){animatorStatus("Load an SVG before reading its pivots.",true);return false}
  const pivotMarkers=editorElements(svg,"circle.pivot[connection]");
@@ -1730,6 +1746,7 @@ function readAnimatorRig({saveBase=true}={}){
      errors.push(`Connection ${childId}+${parentId} must reference unique existing IDs.`);return;
    }
    const wrapper=animatorWrapperFor(childMatches[0]);
+   attachMatchingExternalVisual(childMatches[0],childId);
    const cx=pivot.hasAttribute("cx")?Number(pivot.getAttribute("cx")):0;
    const cy=pivot.hasAttribute("cy")?Number(pivot.getAttribute("cy")):0;
    if(!Number.isFinite(cx)||!Number.isFinite(cy)){

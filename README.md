@@ -39,7 +39,7 @@ The Linux build creates one executable file at `build/SVGEditor`; run it directl
 
 Open `index.html` in a browser. Raster image vectorization requires the desktop app and its Python dependencies.
 
-In the desktop app, loading or importing an SVG also resolves local SVG files referenced by `href` on a `<g>` for display. The referenced drawing is a visual overlay at the group's origin: clicking it selects the hosting group, but its own elements and IDs are excluded from editing and pivot logic. The host's original contents, including pivot markers, remain intact. Code and saved SVGs retain the original `href` and group contents. Relative references must stay within the loaded SVG's directory, and the linked files must remain available for the artwork to render outside the editor.
+In the desktop app, loading or importing an SVG also resolves local SVG files referenced by `href` on a `<g>` for display. The referenced drawing is a visual overlay at the group's origin: clicking it selects the hosting group, but its own elements and IDs are excluded from editing and pivot logic. In Animator, if the linked filename matches the suffix of a descendant part ID (for example, `thigh.svg` and `right_thigh`), the overlay follows that part's joint. The host's original contents, including pivot markers, remain intact. Code and saved SVGs retain the original `href` and group contents. Relative references must stay within the loaded SVG's directory, and the linked files must remain available for the artwork to render outside the editor.
 
 ## Usage
 
