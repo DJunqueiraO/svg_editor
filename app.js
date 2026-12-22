@@ -1451,33 +1451,27 @@ function animatorWrapperFor(element){
 }
 function readAnimatorRig({saveBase=true}={}){
  if(!svg){animatorStatus("Load an SVG before reading its pivots.",true);return false}
- const pivots=[...svg.querySelectorAll("circle.pivot[connection]")],byChild=new Map(),errors=[];
+ const pivotMarkers=[...svg.querySelectorAll("circle.pivot[connection]")];
+ const centerPivots=pivotMarkers.filter(pivot=>pivot.getAttribute("connection").trim()==="center");
+ const centerElements=[...svg.querySelectorAll(".pivot-center")];
+ const pivots=pivotMarkers.filter(pivot=>pivot.getAttribute("connection").trim()!=="center");
+ const byChild=new Map(),errors=[];
  const rootMatrix=svg.getCTM();
  if(!rootMatrix){resetAnimatorState(true);animatorStatus("The SVG must be visible to read its pivot coordinates.",true);return false}
  const rootInverse=inverseMatrix(matrixFromSvg(rootMatrix));
- const centerElements=[...svg.querySelectorAll(".pivot-center")];
- if(centerElements.length>1){
-   resetAnimatorState(true);animatorStatus('Mark only one SVG group with class="pivot-center".',true);return false;
+ if(centerPivots.length+centerElements.length>1){
+   resetAnimatorState(true);animatorStatus('Define the rig center with one connection="center" pivot or one class="pivot-center" group, not both.',true);return false;
  }
- if(centerElements.length===1){
-   const element=centerElements[0],wrapper=animatorWrapperFor(element);
-   if(element.localName!=="g"||element.parentElement!==wrapper||wrapper.parentElement!==svg){
-     resetAnimatorState(true);animatorStatus('The element marked class="pivot-center" must be a top-level SVG group.',true);return false;
-   }
-   const previousCenter=animatorCenter?.element===element?animatorCenter:null;
-   const baseTransform=previousCenter?previousCenter.baseTransform:wrapper.getAttribute("transform");
-   const offset=previousCenter?{...previousCenter.offset}:{x:0,y:0};
-   animatorCenter={element,wrapper,id:element.id||"center",baseTransform,offset};
-   if(baseTransform===null)wrapper.removeAttribute("transform");
-   else wrapper.setAttribute("transform",baseTransform);
-   const outsideRig=[...pivots].some(pivot=>{
-     const childId=(pivot.getAttribute("connection")||"").split("+")[0]?.trim();
-     const child=findSvgId(childId)[0];
-     return child&&!element.contains(child);
-   });
-   if(outsideRig){
-     resetAnimatorState(true);animatorStatus('Every connected part must be inside the group marked class="pivot-center".',true);return false;
-   }
+ if(!pivots.length){
+   resetAnimatorState(true);animatorStatus('No <circle class="pivot" connection="child+parent"> joints were found.',true);return false;
+ }
+ animatorRig.forEach(bone=>{
+   if(bone.baseTransform===null)bone.wrapper.removeAttribute("transform");
+   else bone.wrapper.setAttribute("transform",bone.baseTransform);
+ });
+ if(animatorCenter){
+   if(animatorCenter.baseTransform===null)animatorCenter.wrapper.removeAttribute("transform");
+   else animatorCenter.wrapper.setAttribute("transform",animatorCenter.baseTransform);
  }
  pivots.forEach(pivot=>{
    const connection=(pivot.getAttribute("connection")||"").split("+");
@@ -1508,6 +1502,33 @@ function readAnimatorRig({saveBase=true}={}){
      baseMatrix:baseSvgMatrix,baseTransform:wrapper.getAttribute("transform")
    });
  });
+ let centerElement=centerElements[0]||null,centerPivot=centerPivots[0]||null,centerPoint=null;
+ if(centerElement){
+   if(centerElement.localName!=="g"){
+     errors.push('The element marked class="pivot-center" must be an SVG group.');
+   }else if(![...byChild.values()].every(bone=>centerElement.contains(bone.element))){
+     errors.push('The group marked class="pivot-center" must contain every connected part.');
+   }
+ }else if(centerPivot){
+   const connectedElements=[...byChild.values()].map(bone=>bone.element);
+    for(let node=connectedElements[0]?.parentElement;node&&node!==svg;node=node.parentElement){
+     if(node.localName==="g"&&!node.hasAttribute("data-editor-wrapper")&&
+        connectedElements.every(element=>node===element||node.contains(element))){
+       centerElement=node;break;
+     }
+   }
+   if(!centerElement){
+      errors.push('The connected parts must share an SVG group so the connection="center" pivot can move the whole rig.');
+   }else{
+     const cx=Number(centerPivot.getAttribute("cx")),cy=Number(centerPivot.getAttribute("cy"));
+     const pivotCtm=centerPivot.getCTM();
+     if(!Number.isFinite(cx)||!Number.isFinite(cy)||!pivotCtm){
+       errors.push('The connection="center" pivot has invalid coordinates.');
+     }else{
+       centerPoint=transformPoint(multiplyMatrix(rootInverse,matrixFromSvg(pivotCtm)),cx,cy);
+     }
+   }
+ }
  if(errors.length){resetAnimatorState(true);animatorStatus(errors.join(" "),true);return false}
  if(!byChild.size){
    resetAnimatorState(true);animatorStatus('No <circle class="pivot" connection="child+parent"> elements were found.',true);return false;
@@ -1528,6 +1549,23 @@ function readAnimatorRig({saveBase=true}={}){
    return depth(a)-depth(b);
  });
  animatorRig.forEach(bone=>bone.angle=0);
+ if(centerElement){
+   const wrapper=animatorWrapperFor(centerElement),wrapperCtm=wrapper.getCTM();
+   if(!wrapperCtm){resetAnimatorState(true);animatorStatus("Could not resolve the rig center transform.",true);return false}
+   const previousCenter=animatorCenter?.element===centerElement&&animatorCenter.pivot===centerPivot?animatorCenter:null;
+   if(!centerPoint){
+     const bounds=centerElement.getBBox(),elementCtm=centerElement.getCTM();
+     if(!elementCtm){resetAnimatorState(true);animatorStatus("Could not resolve the rig center position.",true);return false}
+     centerPoint=transformPoint(multiplyMatrix(rootInverse,matrixFromSvg(elementCtm)),
+       bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+   }
+   animatorCenter={
+     element:centerElement,pivot:centerPivot,wrapper,id:centerElement.id||"center",
+     baseTransform:previousCenter?previousCenter.baseTransform:wrapper.getAttribute("transform"),
+     baseMatrix:previousCenter?previousCenter.baseMatrix:multiplyMatrix(rootInverse,matrixFromSvg(wrapperCtm)),
+     point:centerPoint,offset:previousCenter?{...previousCenter.offset}:{x:0,y:0}
+   };
+ }
  animatorSelectedId=animatorCenter?ANIMATOR_CENTER_ID:animatorRig[0].childId;
  animatorBaseSvg=saveBase?serializeSvg():"";
  if(!animatorBaseSvg)animatorBaseSvg=serializeSvg();
@@ -1537,38 +1575,45 @@ function readAnimatorRig({saveBase=true}={}){
  return true;
 }
 function getAnimatorJointScreenPoint(bone){
- const matrixNow=bone.pivot.getScreenCTM();
- if(!matrixNow)return null;
- const point=transformPoint(matrixFromSvg(matrixNow),Number(bone.pivot.getAttribute("cx"))||0,Number(bone.pivot.getAttribute("cy"))||0);
- return point;
+ const rootCtm=svg?.getScreenCTM();
+ if(!rootCtm)return null;
+ const parentTransform=animatorWorldTransforms().get(bone.parentId)||matrix();
+ const point=transformPoint(parentTransform,bone.point.x,bone.point.y);
+ const screenPoint=transformPoint(matrixFromSvg(rootCtm),point.x+(animatorCenter?.offset.x||0),point.y+(animatorCenter?.offset.y||0));
+ return screenPoint;
+}
+function animatorWorldTransforms(){
+ const identity=matrix(),boneByChild=new Map(animatorRig.map(bone=>[bone.childId,bone])),worldTransforms=new Map();
+ function worldTransformFor(childId){
+   if(worldTransforms.has(childId))return worldTransforms.get(childId);
+   const bone=boneByChild.get(childId);
+   const parentTransform=boneByChild.has(bone.parentId)?worldTransformFor(bone.parentId):identity;
+   const joint=transformPoint(parentTransform,bone.point.x,bone.point.y);
+   const around=multiplyMatrix(translateMatrix(joint.x,joint.y),
+    multiplyMatrix(rotateMatrix(bone.angle),translateMatrix(-joint.x,-joint.y)));
+   const transform=multiplyMatrix(around,parentTransform);
+   worldTransforms.set(childId,transform);
+   return transform;
+ }
+ animatorRig.forEach(bone=>worldTransformFor(bone.childId));
+ return worldTransforms;
 }
 function applyAnimatorPose(){
  if(!svg||!animatorRig.length)return;
  const rootCtm=svg.getCTM();if(!rootCtm)return;
- const rootInverse=inverseMatrix(matrixFromSvg(rootCtm)),identity=matrix(),worldTransforms=new Map();
+ const rootInverse=inverseMatrix(matrixFromSvg(rootCtm)),worldTransforms=animatorWorldTransforms();
  animatorRig.forEach(bone=>{
    if(bone.baseTransform===null)bone.wrapper.removeAttribute("transform");
    else bone.wrapper.setAttribute("transform",bone.baseTransform);
  });
  if(animatorCenter){
-   const {wrapper,baseTransform,offset}=animatorCenter;
-   const translation=offset.x||offset.y?`translate(${offset.x} ${offset.y})`:"";
-   const transform=[translation,baseTransform].filter(Boolean).join(" ");
-   if(transform)wrapper.setAttribute("transform",transform);
-   else wrapper.removeAttribute("transform");
+   const {wrapper,baseTransform,baseMatrix,offset}=animatorCenter;
+   if(baseTransform===null)wrapper.removeAttribute("transform");
+   else wrapper.setAttribute("transform",baseTransform);
+   const parentActual=multiplyMatrix(rootInverse,matrixFromSvg(wrapper.parentElement.getCTM()));
+   const desired=multiplyMatrix(translateMatrix(offset.x||0,offset.y||0),baseMatrix);
+   wrapper.setAttribute("transform",matrixAttribute(multiplyMatrix(inverseMatrix(parentActual),desired)));
  }
- function worldTransformFor(bone){
-   if(worldTransforms.has(bone.childId))return worldTransforms.get(bone.childId);
-   const parentBone=animatorRig.find(item=>item.childId===bone.parentId);
-   const parentTransform=parentBone?worldTransformFor(parentBone):identity;
-   const joint=transformPoint(parentTransform,bone.point.x,bone.point.y);
-   const around=multiplyMatrix(translateMatrix(joint.x,joint.y),
-    multiplyMatrix(rotateMatrix(bone.angle),translateMatrix(-joint.x,-joint.y)));
-   const transform=multiplyMatrix(around,parentTransform);
-   worldTransforms.set(bone.childId,transform);
-   return transform;
- }
- animatorRig.forEach(worldTransformFor);
  const domDepth=wrapper=>{
    let depth=0;
    for(let node=wrapper.parentElement;node&&node!==svg;node=node.parentElement)depth++;
@@ -1608,9 +1653,11 @@ function drawAnimatorRigOverlay(){
      return null;
    }
  }
+ const worldTransforms=animatorWorldTransforms();
  animatorRig.forEach(bone=>{
-   const jointMatrix=multiplyMatrix(rootInverse,matrixFromSvg(bone.pivot.getCTM()));
-   const joint=transformPoint(jointMatrix,Number(bone.pivot.getAttribute("cx"))||0,Number(bone.pivot.getAttribute("cy"))||0);
+   const parentTransform=worldTransforms.get(bone.parentId)||matrix();
+   const baseJoint=transformPoint(parentTransform,bone.point.x,bone.point.y);
+   const joint={x:baseJoint.x+(animatorCenter?.offset.x||0),y:baseJoint.y+(animatorCenter?.offset.y||0)};
    const childCenter=center(bone.element),parentElement=findSvgId(bone.parentId)[0];
    const parentCenter=parentElement&&parentElement!==svg?center(parentElement):null;
    [childCenter,parentCenter].filter(Boolean).forEach(endpoint=>{
@@ -1621,11 +1668,18 @@ function drawAnimatorRigOverlay(){
      line.setAttribute("stroke-width","1.5");line.setAttribute("vector-effect","non-scaling-stroke");
      group.append(line);
    });
+   const handle=document.createElementNS(NS,"circle");
+   handle.setAttribute("cx",joint.x);handle.setAttribute("cy",joint.y);
+   handle.setAttribute("r",String(5/Math.max(Math.hypot(rootCtm.a,rootCtm.b),1e-6)));
+   handle.setAttribute("fill",bone.childId===animatorSelectedId?"#42a5e8":"#ffcf5a");
+   handle.setAttribute("stroke","#382a00");handle.setAttribute("stroke-width","1.5");
+   handle.setAttribute("vector-effect","non-scaling-stroke");
+   handle.setAttribute("data-animator-joint",bone.childId);
+   group.append(handle);
  });
  if(animatorCenter){
    try{
-     const bounds=animatorCenter.element.getBBox(),matrix=multiplyMatrix(rootInverse,matrixFromSvg(animatorCenter.element.getCTM()));
-     const point=transformPoint(matrix,bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+     const point={x:animatorCenter.point.x+(animatorCenter.offset.x||0),y:animatorCenter.point.y+(animatorCenter.offset.y||0)};
      const scale=Math.max(Math.hypot(rootCtm.a,rootCtm.b),1e-6);
      const handle=document.createElementNS(NS,"circle");
      handle.setAttribute("cx",point.x);handle.setAttribute("cy",point.y);handle.setAttribute("r",String(6/scale));

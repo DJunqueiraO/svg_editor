@@ -1,16 +1,6 @@
 Ajuste:
 - Code, deve aparecer sempre a direita, mesmo quando em Animator
-- Em configurações a escolha pixelized ou vectorized deve permanecer persistente se "continue where you left off" estiver ativo, isso não esta ocorrendo, ajuste a falha
-
-
 
 Feature Pivoter:
 - Crie uma nova página para Pivoter, onde será possível editar pivôs.
-- Code, deve aparecer sempre a direita, mesmo quando em Pivoter
-- Com um objeto svg por exemplo "example.svg", será possivel criar pivôs na interseção entre pelo menos 2 elementos do svg, para tornar "example.svg" em "base_female.svg" por exemplo.
-- Deve haver também a possibilidade de mover os pivôs dentro da intersecção entre os elementos do svg, para ajustar a posição do pivô.
-- Deve ser possível girar os elementos svg(Rotate R), rotação nesse caso deve ser como em Animator, ou seja, girar ancorado.
-- Deve ser possível modificar o tamanho dos elementos svg(Resize E), se o elemento tiver um pivot o pivot deve se manter na mesma posição relativa aos dois elementos, mesmo que o tamanho do elemento seja alterado e puxando o pivot junto, como no exemplo "base_female_resized.svg" que seria o efeito de reduzir o tamanho da coxa nesse caso.
-- Deve ser possível mover os elementos svg(Move M), mas o pivot deve segurar os dois elementos, ou seja, o movimento deve ser limitado pelo pivot, como no exemplo "base_female_moved.svg" que seria o efeito de mover a coxa para frente nesse caso.
-Veja também "base_female_impossible_move.svg" que seria o efeito de tentar mover a coxa para baixo, mas o pivot não permite, então esse movimento não deve ser possível.
-- siga as convenções CTRL C CTRL V, CTRL Y para copiar e colar elementos, e CTRL Z para desfazer a última ação.
+-

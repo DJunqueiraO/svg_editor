@@ -257,8 +257,6 @@ main.split-view.split-animator-code #codeView{display:flex !important;min-width:
 .animator-canvas-wrap{position:relative;flex:1;min-height:0;overflow:auto}
 #animatorCanvas{min-height:0}
 #animatorCanvas svg .pivot{display:none}
-#animatorCanvas.show-pivots svg .pivot{display:block;pointer-events:none}
-#animatorCanvas.show-pivots svg .pivot{stroke:#ffcf5a;stroke-width:.2;vector-effect:non-scaling-stroke}
 svg [data-editor-animator-overlay]{display:none}
 #animatorCanvas.show-pivots svg [data-editor-animator-overlay]{display:block}
 .animator-timeline{min-height:140px;border-top:1px solid #444b57;background:#202329;display:flex;flex-direction:column}
