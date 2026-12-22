@@ -43,7 +43,7 @@ Open `index.html` in a browser. Raster image vectorization requires the desktop 
 
 1. In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to both **Load** and **Import**. Vectorized raster images are traced into editable shapes; Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The pixel rectangles are grouped as one selectable part.
 
-**Settings → Continue where you left off** is enabled by default. The editor automatically saves the current SVG, unsaved Code changes, filename, selection, and view state locally and restores them on the next launch. Disable the option to remove the saved session and stop restoring it.
+**Settings → Continue where you left off** is enabled by default. The editor automatically saves the current SVG, unsaved Code changes, filename, selection, view state, and selected image conversion strategy, then restores them on the next launch. The strategy is also saved as an application preference when changed. Disable session continuation to remove the saved editing session without clearing that preference.
 2. Select a part from the layer tree or click it directly.
 3. Use **Move** and drag the part to reposition it.
 4. Use **Rotate** and drag around the part's center, or adjust the rotation slider.
@@ -55,6 +55,12 @@ In **Builder → Pixelize**, set the grid cell size in SVG units and click **Pix
 Builder also provides **Selected Part** controls for rotation and reset. Choose **Move**, **Rotate**, or **Resize** in the sidebar and drag the selected part in the preview; Resize scales horizontally and vertically from the drag start point. `M`, `R`, and `E` select Move, Rotate, and Resize.
 
 The **Animations** button in the Visual panel toggles SVG SMIL and CSS animations. Its green light means animations are enabled; the dimmed state means they are paused. The setting also applies to SVGs loaded later.
+
+## Animator
+
+The **Animator** page builds a 2D rig from SVG circles with `class="pivot"` and a `connection="childId+parentId"` attribute. Each connected child rotates around the pivot's SVG position, while its descendants follow the transformed parent joint. Connections do not automatically determine a rig center: mark one top-level group containing the complete rig with `class="pivot-center"` to add a draggable center handle that moves the whole character without changing its pose. The marked group appears as **Rig center** in the hierarchy; the angle controls apply only to joints. Without this marker, the rig remains poseable but has no whole-character move handle. The rig is derived from the SVG IDs and connections; malformed, missing, duplicate, or cyclic connections are reported in the Animator panel. Use **Read pivots**, select a joint in the hierarchy, then drag the artwork or adjust its angle to pose it.
+
+Use **Add frame** to capture the current joint angles, select the frame tabs below the canvas to edit individual poses, and set playback FPS. Playback interpolates along the shortest angular distance. **Save pose** exports the current SVG pose; **Save animated** exports all frames as one SVG with discrete SMIL opacity animation. **Save project** and **Load project** preserve the source SVG, frame poses, FPS, and current pose in an editable `.svgaproj` file.
 
 The dashed blue frame shows the document's `viewBox` (the SVG's visible bounds, such as `0 0 78 143`) with an overlaid label. Drag the corner and edge handles to resize it; drag the center handle to reposition it. Enter precise Min X, Min Y, Width, and Height values in the sidebar's **SVG Dimensions (viewBox)** fields. SVGs without a `viewBox` get one calculated from their content when loaded. These edits are undoable with `Ctrl+Z`/`Ctrl+Y`, appear in the Code panel, and are included when saved. The frame and handles are never exported.
 

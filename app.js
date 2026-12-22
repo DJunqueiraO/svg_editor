@@ -185,6 +185,7 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  const doc=parsedDocument||new DOMParser().parseFromString(source,"image/svg+xml");
  if(doc.documentElement?.localName==="parsererror"||doc.documentElement?.localName!=="svg"){alert("The file is not a valid SVG.");return false}
  svg=document.adoptNode(doc.documentElement);svg.removeAttribute("width");svg.removeAttribute("height");
+ resetAnimatorState(true);
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
  selected=[];keyCounter=0;treeSelectionAnchor=null;
  if(viewport){zoom=viewport.zoom;panX=viewport.panX}
@@ -200,8 +201,12 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  if(builderEnabled){
    const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
  }
+ if(animatorEnabled){
+   $("canvas").replaceChildren();$("bldCanvas").replaceChildren();
+   $("animatorCanvas").replaceChildren(svg);refreshViewBoxOverlay();
+ }
  if(viewport){
-   const host=builderEnabled?$("bldCanvas"):$("canvas");
+   const host=builderEnabled?$("bldCanvas"):animatorEnabled?$("animatorCanvas"):$("canvas");
    host.scrollTop=viewport.scrollTop;host.scrollLeft=viewport.scrollLeft;
  }
  return true;
@@ -236,6 +241,13 @@ try{
 document.querySelectorAll('input[name="imageConversionStrategy"]').forEach(input=>input.addEventListener("change",()=>{
  try{localStorage.setItem("imageConversionStrategy",input.value)}
  catch(error){console.warn("Could not save image conversion settings:",error)}
+ const api=window.pywebview?.api;
+ if(typeof api?.set_image_conversion_strategy==="function"){
+   api.set_image_conversion_strategy(input.value).then(result=>{
+     if(result?.error)throw new Error(result.error);
+   }).catch(error=>console.warn("Could not persist image conversion settings:",error));
+ }
+ scheduleSessionSave();
 }));
 function importGroupId(fileName){
  const base=fileName.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"_");
@@ -409,8 +421,8 @@ function applyZoom(){
 }
 function historySnapshot(){
  const clone=svg.cloneNode(true);
- clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],.editor-selected,.selection-flash").forEach(node=>{
-   if(node.hasAttribute("data-editor-overlay")||node.hasAttribute("data-editor-selection-overlay"))node.remove();
+ clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],[data-editor-animator-overlay],.editor-selected,.selection-flash").forEach(node=>{
+   if(node.hasAttribute("data-editor-overlay")||node.hasAttribute("data-editor-selection-overlay")||node.hasAttribute("data-editor-animator-overlay"))node.remove();
    else{
      node.classList.remove("editor-selected","selection-flash");
      if(!node.getAttribute("class"))node.removeAttribute("class");
@@ -854,7 +866,8 @@ scheduleSessionSave();
 }
 $("canvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("canvas")),{passive:false});
 $("bldCanvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("bldCanvas")),{passive:false});
-for(const canvas of [$("canvas"),$("bldCanvas")])canvas.addEventListener("scroll",scheduleSessionSave,{passive:true});
+$("animatorCanvas").addEventListener("wheel",e=>handleCanvasWheel(e,$("animatorCanvas")),{passive:false});
+for(const canvas of [$("canvas"),$("bldCanvas"),$("animatorCanvas")])canvas.addEventListener("scroll",scheduleSessionSave,{passive:true});
 
 function pathCutterScreenPoint(path, length){
   const p=path.getPointAtLength(length), m=path.getScreenCTM();
@@ -1019,13 +1032,15 @@ document.addEventListener("keydown",e=>{
  if(target===$("codeEditor"))return;
  const tag=target?.tagName?.toLowerCase();
  const builderControl=builderEnabled&&!!target?.closest?.("#builderView");
+ const animatorControl=animatorEnabled&&!!target?.closest?.("#animatorView");
  if((["input","textarea"].includes(tag)||target?.isContentEditable)&&
-    !(builderControl&&mod&&["a","c","v","y","z"].includes(key)))return;
+    !(builderControl&&mod&&["a","c","v","y","z"].includes(key))&&
+    !(animatorControl&&mod&&["y","z"].includes(key)))return;
  if(mod&&key==="g"){e.preventDefault();e.shiftKey?ungroupSelection():groupSelection()}
  else if(mod&&key==="c"){e.preventDefault();copySelection()}
  else if(mod&&key==="v"){e.preventDefault();pasteSelection()}
- else if(mod&&key==="y"){e.preventDefault();redo()}
- else if(mod&&key==="z"){e.preventDefault();e.shiftKey?redo():undo()}
+ else if(mod&&key==="y"){e.preventDefault();animatorEnabled?restoreAnimatorHistory("redo"):redo()}
+ else if(mod&&key==="z"){e.preventDefault();animatorEnabled?restoreAnimatorHistory(e.shiftKey?"redo":"undo"):e.shiftKey?redo():undo()}
  else if(mod&&key==="a"){e.preventDefault();setSelection([...svg.querySelectorAll("[data-editor-key]")],{flash:false})}
  else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
  else if(e.key==="Escape"){treeSelectionAnchor=null;setSelection([])}
@@ -1034,7 +1049,7 @@ function serializeSvg(){
  if(!svg)return "";
  const clone=svg.cloneNode(true);
  clone.removeAttribute("data-editor-stop-animations");
- clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay]").forEach(n=>n.remove());
+ clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],[data-editor-animator-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
    const child=w.firstElementChild;
    // Without a transform, the wrapper is redundant and can be removed.
@@ -1051,17 +1066,15 @@ function serializeSvg(){
  clone.removeAttribute("style");
  return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(clone);
 }
-async function exportSvg(){
- if(!svg)return;
- const data=serializeSvg(),name=currentSaveName,status=$("codeStatus");
+async function saveSvgDocument(data,name,status=$("codeStatus")){
  const say=t=>{if(status)status.textContent=t};
  // Native app window (pywebview/GTK): Python opens the Save As dialog.
  try{
    if(window.pywebview&&window.pywebview.api&&typeof window.pywebview.api.save_svg==="function"){
      const res=await window.pywebview.api.save_svg(data,name)||{};
-     if(res.saved){say("Saved to "+res.path);return}
-     if(res.cancelled){say("Save cancelled.");return}
-     if(res.error){say("Failed to save: "+res.error);return}
+     if(res.saved){say("Saved to "+res.path);return true}
+     if(res.cancelled){say("Save cancelled.");return false}
+     if(res.error){say("Failed to save: "+res.error);return null}
    }
  }catch(err){/* bridge unavailable: continue with browser-based options */}
  // Browsers with File System Access: native Save As dialog.
@@ -1075,9 +1088,9 @@ async function exportSvg(){
      await stream.write(new Blob([data],{type:"image/svg+xml"}));
      await stream.close();
      say("File saved using the save dialog.");
-     return;
+     return true;
    }catch(err){
-     if(err&&err.name==="AbortError"){say("Save cancelled.");return}
+     if(err&&err.name==="AbortError"){say("Save cancelled.");return false}
    }
  }
  // Last resort: standard download with a suggested filename.
@@ -1085,7 +1098,11 @@ async function exportSvg(){
  const url=URL.createObjectURL(blob),a=document.createElement("a");
  a.href=url;a.download=name;a.rel="noopener";document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
- say("Download started as "+name+".");
+ say("Download started as "+name+".");return true;
+}
+async function exportSvg(){
+ if(!svg)return;
+ await saveSvgDocument(serializeSvg(),currentSaveName,$("codeStatus"));
 }
 $("export").onclick=exportSvg;
 
@@ -1275,12 +1292,566 @@ $("codeEditor").addEventListener("scroll",()=>{
 });
 
 
-let visualEnabled=true,codeEnabled=false,builderEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
+let visualEnabled=true,codeEnabled=false,builderEnabled=false,animatorEnabled=false,codeDirty=false,nudgePending=false,previewTimer=null;
 let pathCutterOn=false, pathCutterStroke=null, pathCutterShape="circle";
 let codeUndoStack=[],codeRedoStack=[],lastCodeSnapshot="",restoringCodeHistory=false;
 let continueSession=true,sessionReady=false,sessionSaveTimer=null,sessionWriteQueue=Promise.resolve();
+let animatorRig=[],animatorFrames=[],animatorFrameIndex=-1,animatorBaseSvg="",animatorSelectedId="",animatorPlayback=null,animatorDrag=null,animatorHistory=[],animatorHistoryIndex=-1,animatorCenter=null;
+const ANIMATOR_CENTER_ID="@center";
 const SESSION_DATABASE="svg-editor-session",SESSION_STORE="state",SESSION_KEY="last-session";
 function resetCodeHistory(value=$("codeEditor").value){codeUndoStack=[];codeRedoStack=[];codeUndoBytes=0;codeRedoBytes=0;lastCodeSnapshot=value;}
+function matrix(a=1,b=0,c=0,d=1,e=0,f=0){return{a,b,c,d,e,f}}
+function matrixFromSvg(value){return matrix(value.a,value.b,value.c,value.d,value.e,value.f)}
+function multiplyMatrix(a,b){
+ return matrix(a.a*b.a+a.c*b.b,a.b*b.a+a.d*b.b,a.a*b.c+a.c*b.d,a.b*b.c+a.d*b.d,
+  a.a*b.e+a.c*b.f+a.e,a.b*b.e+a.d*b.f+a.f);
+}
+function inverseMatrix(m){
+ const determinant=m.a*m.d-m.b*m.c;
+ if(Math.abs(determinant)<1e-12)throw new Error("A singular SVG transform prevents this joint from being animated.");
+ return matrix(m.d/determinant,-m.b/determinant,-m.c/determinant,m.a/determinant,
+  (m.c*m.f-m.d*m.e)/determinant,(m.b*m.e-m.a*m.f)/determinant);
+}
+function translateMatrix(x,y){return matrix(1,0,0,1,x,y)}
+function rotateMatrix(degrees){
+ const radians=degrees*Math.PI/180,cosine=Math.cos(radians),sine=Math.sin(radians);
+ return matrix(cosine,sine,-sine,cosine,0,0);
+}
+function transformPoint(m,x,y){return{x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f}}
+function matrixAttribute(m){return`matrix(${[m.a,m.b,m.c,m.d,m.e,m.f].map(value=>Number(value.toFixed(9))).join(" ")})`}
+function normalizeAngle(angle){return((angle+180)%360+360)%360-180}
+function animatorStatus(message,error=false){
+ const status=$("animatorStatus");status.textContent=message;status.classList.toggle("error",error);
+}
+function resetAnimatorState(clearUi=true){
+ if(animatorPlayback){clearInterval(animatorPlayback);animatorPlayback=null}
+ animatorRig=[];animatorFrames=[];animatorFrameIndex=-1;animatorBaseSvg="";animatorSelectedId="";animatorDrag=null;animatorCenter=null;
+ animatorHistory=[];animatorHistoryIndex=-1;
+ if(clearUi){
+   $("animatorTree").innerHTML='<p class="muted">No rig loaded.</p>';
+   $("animatorFrames").replaceChildren();$("animatorSelected").textContent="None";
+   $("animatorAngle").disabled=true;$("animatorAngleNumber").disabled=true;$("animatorReset").disabled=true;
+   $("animatorSaveAnimated").disabled=true;$("animatorSaveProject").disabled=true;
+   $("animatorDuplicateFrame").disabled=true;$("animatorDeleteFrame").disabled=true;
+   $("animatorPlay").textContent="Play";
+   animatorStatus("Load an SVG with pivot connections to begin.");
+ }
+}
+function animatorHistoryState(){
+ return JSON.stringify({
+   pose:currentAnimatorPose(),
+   centerOffset:animatorCenter?{...animatorCenter.offset}:null,
+   frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
+   frameIndex:animatorFrameIndex
+ });
+}
+function resetAnimatorHistory(){
+ animatorHistory=animatorRig.length?[animatorHistoryState()]:[];
+ animatorHistoryIndex=animatorHistory.length-1;
+}
+function recordAnimatorHistory(){
+ if(!animatorRig.length)return;
+ const state=animatorHistoryState();
+ if(animatorHistory[animatorHistoryIndex]===state)return;
+ animatorHistory=animatorHistory.slice(0,animatorHistoryIndex+1);
+ animatorHistory.push(state);
+ if(animatorHistory.length>100)animatorHistory.shift();
+ animatorHistoryIndex=animatorHistory.length-1;
+}
+function restoreAnimatorHistory(direction){
+ const next=animatorHistoryIndex+(direction==="undo"?-1:1);
+ if(next<0||next>=animatorHistory.length)return false;
+ const state=JSON.parse(animatorHistory[next]);
+ animatorHistoryIndex=next;animatorFrames=state.frames;
+ animatorFrameIndex=state.frameIndex;
+ if(animatorCenter&&state.centerOffset){
+   animatorCenter.offset={x:Number(state.centerOffset.x)||0,y:Number(state.centerOffset.y)||0};
+ }
+ applyAnimatorAngles(state.pose);
+ renderAnimatorFrames();scheduleSessionSave();
+ return true;
+}
+function findSvgId(id){
+ return[...svg.querySelectorAll("[id]")].filter(element=>element.id===id);
+}
+function animatorWrapperFor(element){
+ const parent=element.parentElement;
+ if(parent?.hasAttribute("data-editor-wrapper")&&parent.firstElementChild===element)return parent;
+ const wrapper=document.createElementNS(NS,"g"),key="part-"+(++keyCounter);
+ wrapper.setAttribute("data-editor-wrapper",key);
+ wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";
+ wrapper.dataset.sx="1";wrapper.dataset.sy="1";wrapper.dataset.label=labelFor(element,0);
+ element.setAttribute("data-editor-key",key);
+ parent.insertBefore(wrapper,element);wrapper.appendChild(element);
+ return wrapper;
+}
+function readAnimatorRig({saveBase=true}={}){
+ if(!svg){animatorStatus("Load an SVG before reading its pivots.",true);return false}
+ const pivots=[...svg.querySelectorAll("circle.pivot[connection]")],byChild=new Map(),errors=[];
+ const rootMatrix=svg.getCTM();
+ if(!rootMatrix){resetAnimatorState(true);animatorStatus("The SVG must be visible to read its pivot coordinates.",true);return false}
+ const rootInverse=inverseMatrix(matrixFromSvg(rootMatrix));
+ const centerElements=[...svg.querySelectorAll(".pivot-center")];
+ if(centerElements.length>1){
+   resetAnimatorState(true);animatorStatus('Mark only one SVG group with class="pivot-center".',true);return false;
+ }
+ if(centerElements.length===1){
+   const element=centerElements[0],wrapper=animatorWrapperFor(element);
+   if(element.localName!=="g"||element.parentElement!==wrapper||wrapper.parentElement!==svg){
+     resetAnimatorState(true);animatorStatus('The element marked class="pivot-center" must be a top-level SVG group.',true);return false;
+   }
+   const previousCenter=animatorCenter?.element===element?animatorCenter:null;
+   const baseTransform=previousCenter?previousCenter.baseTransform:wrapper.getAttribute("transform");
+   const offset=previousCenter?{...previousCenter.offset}:{x:0,y:0};
+   animatorCenter={element,wrapper,id:element.id||"center",baseTransform,offset};
+   if(baseTransform===null)wrapper.removeAttribute("transform");
+   else wrapper.setAttribute("transform",baseTransform);
+   const outsideRig=[...pivots].some(pivot=>{
+     const childId=(pivot.getAttribute("connection")||"").split("+")[0]?.trim();
+     const child=findSvgId(childId)[0];
+     return child&&!element.contains(child);
+   });
+   if(outsideRig){
+     resetAnimatorState(true);animatorStatus('Every connected part must be inside the group marked class="pivot-center".',true);return false;
+   }
+ }
+ pivots.forEach(pivot=>{
+   const connection=(pivot.getAttribute("connection")||"").split("+");
+   if(connection.length!==2||connection.some(value=>!value.trim())){
+     errors.push("Invalid connection syntax on a pivot.");return;
+   }
+   const [childId,parentId]=connection.map(value=>value.trim());
+   const childMatches=findSvgId(childId),parentMatches=findSvgId(parentId);
+   if(childMatches.length!==1||parentMatches.length!==1){
+     errors.push(`Connection ${childId}+${parentId} must reference unique existing IDs.`);return;
+   }
+   const wrapper=animatorWrapperFor(childMatches[0]);
+   if(byChild.has(childId)){
+     errors.push(`Element "${childId}" has more than one pivot connection.`);return;
+   }
+   const cx=pivot.hasAttribute("cx")?Number(pivot.getAttribute("cx")):0;
+   const cy=pivot.hasAttribute("cy")?Number(pivot.getAttribute("cy")):0;
+   if(!Number.isFinite(cx)||!Number.isFinite(cy)){
+     errors.push(`Pivot for "${childId}" has invalid coordinates.`);return;
+   }
+   const pivotCtm=pivot.getCTM(),wrapperCtm=wrapper.getCTM();
+   if(!pivotCtm||!wrapperCtm){errors.push(`Could not resolve SVG coordinates for connection ${childId}+${parentId}.`);return}
+   const circleMatrix=multiplyMatrix(rootInverse,matrixFromSvg(pivotCtm));
+   const point=transformPoint(circleMatrix,cx,cy);
+   const baseSvgMatrix=multiplyMatrix(rootInverse,matrixFromSvg(wrapperCtm));
+   byChild.set(childId,{
+     childId,parentId,pivot,point,element:childMatches[0],wrapper,angle:0,
+     baseMatrix:baseSvgMatrix,baseTransform:wrapper.getAttribute("transform")
+   });
+ });
+ if(errors.length){resetAnimatorState(true);animatorStatus(errors.join(" "),true);return false}
+ if(!byChild.size){
+   resetAnimatorState(true);animatorStatus('No <circle class="pivot" connection="child+parent"> elements were found.',true);return false;
+ }
+ const state=new Map();
+ function visit(id,stack=[]){
+   if(state.get(id)===1)throw new Error(`Pivot connections contain a cycle: ${[...stack,id].join(" → ")}`);
+   if(state.get(id)===2)return;
+   state.set(id,1);
+   const bone=byChild.get(id);
+   if(byChild.has(bone.parentId))visit(bone.parentId,[...stack,id]);
+   state.set(id,2);
+ }
+ try{for(const id of byChild.keys())visit(id)}
+ catch(error){resetAnimatorState(true);animatorStatus(error.message,true);return false}
+ animatorRig=[...byChild.values()].sort((a,b)=>{
+   const depth=bone=>{let count=0,current=bone;while(byChild.has(current.parentId)){count++;current=byChild.get(current.parentId)}return count};
+   return depth(a)-depth(b);
+ });
+ animatorRig.forEach(bone=>bone.angle=0);
+ animatorSelectedId=animatorCenter?ANIMATOR_CENTER_ID:animatorRig[0].childId;
+ animatorBaseSvg=saveBase?serializeSvg():"";
+ if(!animatorBaseSvg)animatorBaseSvg=serializeSvg();
+ applyAnimatorPose();renderAnimatorTree();renderAnimatorFrames();
+ resetAnimatorHistory();
+ animatorStatus(`Rig ready: ${animatorRig.length} connected part(s).`);
+ return true;
+}
+function getAnimatorJointScreenPoint(bone){
+ const matrixNow=bone.pivot.getScreenCTM();
+ if(!matrixNow)return null;
+ const point=transformPoint(matrixFromSvg(matrixNow),Number(bone.pivot.getAttribute("cx"))||0,Number(bone.pivot.getAttribute("cy"))||0);
+ return point;
+}
+function applyAnimatorPose(){
+ if(!svg||!animatorRig.length)return;
+ const rootCtm=svg.getCTM();if(!rootCtm)return;
+ const rootInverse=inverseMatrix(matrixFromSvg(rootCtm)),identity=matrix(),worldTransforms=new Map();
+ animatorRig.forEach(bone=>{
+   if(bone.baseTransform===null)bone.wrapper.removeAttribute("transform");
+   else bone.wrapper.setAttribute("transform",bone.baseTransform);
+ });
+ if(animatorCenter){
+   const {wrapper,baseTransform,offset}=animatorCenter;
+   const translation=offset.x||offset.y?`translate(${offset.x} ${offset.y})`:"";
+   const transform=[translation,baseTransform].filter(Boolean).join(" ");
+   if(transform)wrapper.setAttribute("transform",transform);
+   else wrapper.removeAttribute("transform");
+ }
+ function worldTransformFor(bone){
+   if(worldTransforms.has(bone.childId))return worldTransforms.get(bone.childId);
+   const parentBone=animatorRig.find(item=>item.childId===bone.parentId);
+   const parentTransform=parentBone?worldTransformFor(parentBone):identity;
+   const joint=transformPoint(parentTransform,bone.point.x,bone.point.y);
+   const around=multiplyMatrix(translateMatrix(joint.x,joint.y),
+    multiplyMatrix(rotateMatrix(bone.angle),translateMatrix(-joint.x,-joint.y)));
+   const transform=multiplyMatrix(around,parentTransform);
+   worldTransforms.set(bone.childId,transform);
+   return transform;
+ }
+ animatorRig.forEach(worldTransformFor);
+ const domDepth=wrapper=>{
+   let depth=0;
+   for(let node=wrapper.parentElement;node&&node!==svg;node=node.parentElement)depth++;
+   return depth;
+ };
+ [...animatorRig].sort((a,b)=>domDepth(a.wrapper)-domDepth(b.wrapper)).forEach(bone=>{
+   const parentActual=multiplyMatrix(rootInverse,matrixFromSvg(bone.wrapper.parentElement.getCTM()));
+   const centerTransform=animatorCenter?translateMatrix(animatorCenter.offset.x,animatorCenter.offset.y):identity;
+   const desired=multiplyMatrix(centerTransform,multiplyMatrix(worldTransforms.get(bone.childId),bone.baseMatrix));
+   bone.wrapper.setAttribute("transform",matrixAttribute(multiplyMatrix(inverseMatrix(parentActual),desired)));
+ });
+ refreshViewBoxOverlay();
+ drawAnimatorRigOverlay();
+ const selectedBone=animatorRig.find(bone=>bone.childId===animatorSelectedId);
+ const centerSelected=animatorSelectedId===ANIMATOR_CENTER_ID&&!!animatorCenter;
+ const angle=selectedBone?Math.round(selectedBone.angle*100)/100:0;
+ $("animatorAngle").value=String(angle);$("animatorAngleNumber").value=String(angle);
+ $("animatorAngleOut").textContent=`${angle}°`;
+ $("animatorAngle").disabled=centerSelected;
+ $("animatorAngleNumber").disabled=centerSelected;
+ $("animatorReset").disabled=centerSelected;
+ if(animatorEnabled&&codeEnabled&&!codeDirty)syncCodeFromVisual();
+ scheduleSessionSave();
+}
+function drawAnimatorRigOverlay(){
+ if(!svg||!animatorEnabled||!animatorRig.length)return;
+ svg.querySelector("[data-editor-animator-overlay]")?.remove();
+ const rootCtm=svg.getCTM();if(!rootCtm)return;
+ const rootInverse=inverseMatrix(matrixFromSvg(rootCtm)),group=document.createElementNS(NS,"g");
+ group.setAttribute("data-editor-animator-overlay","");group.setAttribute("pointer-events","none");
+ function center(element){
+   try{
+     const bounds=element.getBBox(),matrix=multiplyMatrix(rootInverse,matrixFromSvg(element.getCTM()));
+     return transformPoint(matrix,bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+   }catch(error){
+     console.warn("Could not locate an Animator connection endpoint:",error);
+     return null;
+   }
+ }
+ animatorRig.forEach(bone=>{
+   const jointMatrix=multiplyMatrix(rootInverse,matrixFromSvg(bone.pivot.getCTM()));
+   const joint=transformPoint(jointMatrix,Number(bone.pivot.getAttribute("cx"))||0,Number(bone.pivot.getAttribute("cy"))||0);
+   const childCenter=center(bone.element),parentElement=findSvgId(bone.parentId)[0];
+   const parentCenter=parentElement&&parentElement!==svg?center(parentElement):null;
+   [childCenter,parentCenter].filter(Boolean).forEach(endpoint=>{
+     const line=document.createElementNS(NS,"line");
+     line.setAttribute("x1",joint.x);line.setAttribute("y1",joint.y);
+     line.setAttribute("x2",endpoint.x);line.setAttribute("y2",endpoint.y);
+     line.setAttribute("stroke","#ffd166");line.setAttribute("stroke-opacity",".75");
+     line.setAttribute("stroke-width","1.5");line.setAttribute("vector-effect","non-scaling-stroke");
+     group.append(line);
+   });
+ });
+ if(animatorCenter){
+   try{
+     const bounds=animatorCenter.element.getBBox(),matrix=multiplyMatrix(rootInverse,matrixFromSvg(animatorCenter.element.getCTM()));
+     const point=transformPoint(matrix,bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+     const scale=Math.max(Math.hypot(rootCtm.a,rootCtm.b),1e-6);
+     const handle=document.createElementNS(NS,"circle");
+     handle.setAttribute("cx",point.x);handle.setAttribute("cy",point.y);handle.setAttribute("r",String(6/scale));
+     handle.setAttribute("class","animator-center-handle");
+     handle.setAttribute("data-animator-center-handle","");
+     handle.setAttribute("fill",animatorSelectedId===ANIMATOR_CENTER_ID?"#42a5e8":"#55d6a5");
+     handle.setAttribute("stroke","#10271e");handle.setAttribute("stroke-width",String(1.5/scale));
+     handle.setAttribute("vector-effect","non-scaling-stroke");handle.setAttribute("pointer-events","all");
+     handle.setAttribute("cursor","move");group.append(handle);
+   }catch(error){console.warn("Could not locate the Animator center handle:",error)}
+ }
+ if(group.childElementCount)svg.append(group);
+}
+function renderAnimatorTree(){
+ const tree=$("animatorTree");tree.replaceChildren();
+ if(animatorCenter){
+   const button=document.createElement("button");button.type="button";
+   button.classList.toggle("active",animatorSelectedId===ANIMATOR_CENTER_ID);
+   button.classList.add("animator-center-row");button.textContent=`${animatorCenter.id}  ·  Rig center`;
+   button.title="Drag the center handle to move the entire rig";
+   button.onclick=selectAnimatorCenter;tree.append(button);
+ }
+ animatorRig.forEach(bone=>{
+   const button=document.createElement("button");button.type="button";
+   button.classList.toggle("active",bone.childId===animatorSelectedId);
+   let depth=0,parent=bone.parentId;
+   while(animatorRig.some(item=>item.childId===parent)){depth++;parent=animatorRig.find(item=>item.childId===parent).parentId}
+   button.style.paddingInlineStart=`${8+depth*14}px`;
+   button.textContent=`${bone.childId}  ←  ${bone.parentId}`;
+   button.title=`${bone.childId} connected to ${bone.parentId}`;
+   button.onclick=()=>selectAnimatorBone(bone.childId);tree.append(button);
+ });
+ if(!animatorRig.length)tree.innerHTML='<p class="muted">No valid connections.</p>';
+}
+function selectAnimatorBone(id){
+ const bone=animatorRig.find(item=>item.childId===id);
+ if(!bone){animatorSelectedId="";$("animatorSelected").textContent="None";return}
+ animatorSelectedId=id;$("animatorSelected").textContent=`${bone.childId} connected to ${bone.parentId}`;
+ renderAnimatorTree();applyAnimatorPose();
+}
+function selectAnimatorCenter(){
+ if(!animatorCenter)return;
+ animatorSelectedId=ANIMATOR_CENTER_ID;
+ $("animatorSelected").textContent=`${animatorCenter.id} (rig center)`;
+ renderAnimatorTree();applyAnimatorPose();
+}
+function currentAnimatorPose(){return Object.fromEntries(animatorRig.map(bone=>[bone.childId,bone.angle]))}
+function applyAnimatorAngles(angles){
+ animatorRig.forEach(bone=>{bone.angle=normalizeAngle(Number(angles?.[bone.childId])||0)});
+ applyAnimatorPose();
+}
+function renderAnimatorFrames(){
+ const host=$("animatorFrames");host.replaceChildren();
+ animatorFrames.forEach((frame,index)=>{
+   const button=document.createElement("button");button.type="button";button.className="animator-frame";
+   button.classList.toggle("active",index===animatorFrameIndex);
+   button.setAttribute("role","tab");button.setAttribute("aria-selected",String(index===animatorFrameIndex));
+   const count=Object.values(frame.angles).filter(angle=>Math.abs(Number(angle)||0)>.01).length;
+   button.innerHTML=`<strong>Frame ${index+1}</strong><span>${count} joint(s) posed</span>`;
+   button.title=`Select frame ${index+1}`;button.onclick=()=>selectAnimatorFrame(index);host.append(button);
+ });
+ $("animatorSaveAnimated").disabled=animatorFrames.length===0;
+ $("animatorSaveProject").disabled=!animatorRig.length;
+ $("animatorDeleteFrame").disabled=animatorFrameIndex<0;
+ $("animatorDuplicateFrame").disabled=animatorFrameIndex<0;
+}
+function selectAnimatorFrame(index){
+ if(index<0||index>=animatorFrames.length)return;
+ if(animatorPlayback)stopAnimatorPlayback();
+ animatorFrameIndex=index;applyAnimatorAngles(animatorFrames[index].angles);renderAnimatorFrames();scheduleSessionSave();
+}
+function saveAnimatorPose(){
+ if(!animatorRig.length){animatorStatus("Read the SVG pivot connections first.",true);return}
+ if(animatorPlayback)stopAnimatorPlayback();
+ animatorFrames.push({angles:currentAnimatorPose()});animatorFrameIndex=animatorFrames.length-1;
+ renderAnimatorFrames();animatorStatus(`Saved frame ${animatorFrameIndex+1}.`);
+ recordAnimatorHistory();
+ scheduleSessionSave();
+}
+function changeAnimatorAngle(value,{record=true}={}){
+ const bone=animatorRig.find(item=>item.childId===animatorSelectedId);
+ if(!bone)return;
+ bone.angle=normalizeAngle(Number(value)||0);
+ if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex]){
+   animatorFrames[animatorFrameIndex].angles=currentAnimatorPose();
+   renderAnimatorFrames();
+ }
+ applyAnimatorPose();
+ if(record)recordAnimatorHistory();
+}
+function resetAnimatorPose(){
+ if(!animatorRig.length)return;
+ animatorRig.forEach(bone=>bone.angle=0);
+ if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex]){
+   animatorFrames[animatorFrameIndex].angles=currentAnimatorPose();renderAnimatorFrames();
+ }
+ applyAnimatorPose();
+ recordAnimatorHistory();
+}
+function stopAnimatorPlayback(){
+ if(animatorPlayback){clearInterval(animatorPlayback);animatorPlayback=null}
+ $("animatorPlay").textContent="Play";
+}
+function toggleAnimatorPlayback(){
+ if(animatorPlayback){stopAnimatorPlayback();return}
+ if(!animatorFrames.length){animatorStatus("Add at least one frame before playback.",true);return}
+ const fps=Math.max(1,Math.min(60,Number($("animatorFps").value)||8));
+ const started=performance.now(),startIndex=animatorFrameIndex>=0?animatorFrameIndex:0,frameDuration=1000/fps;
+ $("animatorPlay").textContent="Pause";
+ animatorPlayback=setInterval(()=>{
+   const elapsed=performance.now()-started,step=Math.floor(elapsed/frameDuration);
+   const index=(startIndex+step)%animatorFrames.length,progress=(elapsed%frameDuration)/frameDuration;
+   const from=animatorFrames[index].angles,to=animatorFrames[(index+1)%animatorFrames.length].angles;
+   const angles={};
+   animatorRig.forEach(bone=>{
+     const start=Number(from[bone.childId])||0,end=Number(to[bone.childId])||0;
+     angles[bone.childId]=start+normalizeAngle(end-start)*progress;
+   });
+   animatorFrameIndex=index;applyAnimatorAngles(angles);renderAnimatorFrames();
+ },1000/30);
+}
+function makeAnimatedSvg(){
+ if(!animatorFrames.length)throw new Error("Add at least one animation frame first.");
+ const savedPose=currentAnimatorPose(),savedIndex=animatorFrameIndex,frames=[];
+ try{
+   animatorFrames.forEach(frame=>{
+     applyAnimatorAngles(frame.angles);
+     const doc=new DOMParser().parseFromString(serializeSvg(),"image/svg+xml");
+     if(doc.documentElement?.localName!=="svg")throw new Error("Could not serialize an animation frame.");
+     frames.push(doc.documentElement);
+   });
+ }finally{
+   applyAnimatorAngles(savedPose);animatorFrameIndex=savedIndex;renderAnimatorFrames();
+ }
+ const animated=frames[0].cloneNode(false),frameCount=frames.length;
+ const keyTimes=frames.map((_,index)=>(index/frameCount).toString()).join(";");
+ const duration=frameCount/Math.max(1,Math.min(60,Number($("animatorFps").value)||8));
+ frames.forEach((frame,index)=>{
+   const group=animated.ownerDocument.createElementNS(NS,"g");group.setAttribute("opacity","0");
+   const animate=animated.ownerDocument.createElementNS(NS,"animate");
+   animate.setAttribute("attributeName","opacity");
+   animate.setAttribute("values",frameCount===1?"1;1":frames.map((_,frameIndex)=>frameIndex===index?"1":"0").join(";"));
+   animate.setAttribute("keyTimes",frameCount===1?"0;1":keyTimes);animate.setAttribute("dur",`${duration}s`);
+   animate.setAttribute("repeatCount","indefinite");animate.setAttribute("calcMode","discrete");
+   group.append(animate);
+   [...frame.childNodes].forEach(node=>group.append(frame.ownerDocument.importNode(node,true)));
+   animated.append(group);
+ });
+ return'<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(animated);
+}
+async function saveAnimatorSvg(animated=false){
+ try{
+   const data=animated?makeAnimatedSvg():serializeSvg();
+   const name=animated?currentSaveName.replace(/\.svg$/i,"")+"_animated.svg":currentSaveName;
+   const saved=await saveSvgDocument(data,name,$("codeStatus"));
+   animatorStatus(saved===false?"Save cancelled.":saved===null?"Save failed; see the status above.":animated?"Animated SVG saved.":"Current pose saved.");
+ }catch(error){animatorStatus(error.message||String(error),true)}
+}
+async function saveAnimatorProject(){
+ if(!animatorRig.length||!animatorBaseSvg){animatorStatus("Read the SVG pivot connections before saving a project.",true);return}
+ const project={
+   format:"svg-editor-animation",version:1,sourceSvg:animatorBaseSvg,filename:currentSaveName,
+   fps:Math.max(1,Math.min(60,Number($("animatorFps").value)||8)),
+   frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
+   frameIndex:animatorFrameIndex,pose:currentAnimatorPose(),
+   centerOffset:animatorCenter?{...animatorCenter.offset}:null
+ };
+ const content=JSON.stringify(project),name=currentSaveName.replace(/\.svg$/i,"")+".svgaproj",api=window.pywebview?.api;
+ try{
+   if(typeof api?.save_animation_project==="function"){
+     const result=await api.save_animation_project(content,name);
+     if(result?.error)throw new Error(result.error);
+     animatorStatus(result?.saved?`Project saved to ${result.path}`:"Project save cancelled.");return;
+   }
+   if(typeof window.showSaveFilePicker==="function"){
+     const handle=await window.showSaveFilePicker({suggestedName:name,types:[{description:"SVG Animator project",accept:{"application/json":[".svgaproj"]}}]});
+     const stream=await handle.createWritable();await stream.write(new Blob([content],{type:"application/json"}));await stream.close();
+   }else{
+     const url=URL.createObjectURL(new Blob([content],{type:"application/json"})),link=document.createElement("a");
+     link.href=url;link.download=name;link.rel="noopener";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   }
+   animatorStatus("Animation project download started.");
+ }catch(error){
+   if(error?.name==="AbortError"){animatorStatus("Project save cancelled.");return}
+   animatorStatus(`Could not save project: ${error.message||String(error)}`,true);
+ }
+}
+async function loadAnimatorProject(file){
+ try{
+   const project=JSON.parse(await file.text());
+   if(project?.format!=="svg-editor-animation"||project.version!==1||typeof project.sourceSvg!=="string"||!Array.isArray(project.frames)){
+     throw new Error("This is not a supported SVG Animator project.");
+   }
+   const parsed=new DOMParser().parseFromString(project.sourceSvg,"image/svg+xml");
+   if(parsed.documentElement?.localName!=="svg"||parsed.documentElement.namespaceURI!==NS)throw new Error("The project source is not a valid SVG.");
+   if(!loadSvg(project.sourceSvg,{parsedDocument:parsed}))return;
+   currentSaveName=typeof project.filename==="string"?project.filename:"edited_artwork.svg";
+   if(!animatorEnabled)setView("animator");
+   if(!readAnimatorRig())return;
+   if(animatorCenter&&project.centerOffset){
+     animatorCenter.offset={x:Number(project.centerOffset.x)||0,y:Number(project.centerOffset.y)||0};
+   }
+   animatorFrames=project.frames.map(frame=>({angles:{...(frame?.angles||{})}}));
+   $("animatorFps").value=String(Math.max(1,Math.min(60,Number(project.fps)||8)));
+   animatorFrameIndex=Number.isInteger(project.frameIndex)&&project.frameIndex>=0&&project.frameIndex<animatorFrames.length?project.frameIndex:-1;
+   if(project.pose&&typeof project.pose==="object")applyAnimatorAngles(project.pose);
+   else if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex])applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
+   renderAnimatorFrames();resetAnimatorHistory();scheduleSessionSave();animatorStatus(`Loaded project with ${animatorFrames.length} frame(s).`);
+ }catch(error){animatorStatus(`Could not load project: ${error.message||String(error)}`,true)}
+}
+function animatorPointerDown(event){
+ if(!animatorEnabled||!animatorRig.length||event.button!==0)return;
+ if(animatorCenter&&event.target.closest?.("[data-animator-center-handle]")){
+   event.preventDefault();selectAnimatorCenter();
+   const point=userPointAt(event.clientX,event.clientY);
+   animatorDrag={type:"center",startPoint:point,offset:{...animatorCenter.offset},moved:false};
+   event.currentTarget.setPointerCapture?.(event.pointerId);
+   return;
+ }
+ const target=event.target.closest?.("[data-editor-key]");if(!target)return;
+ const bone=animatorBoneForTarget(target);
+ if(!bone)return;
+ event.preventDefault();selectAnimatorBone(bone.childId);
+ const pivot=getAnimatorJointScreenPoint(bone);if(!pivot)return;
+ animatorDrag={bone,startAngle:Math.atan2(event.clientY-pivot.y,event.clientX-pivot.x)*180/Math.PI,angle:bone.angle,moved:false};
+ event.currentTarget.setPointerCapture?.(event.pointerId);
+}
+function animatorBoneForTarget(target){
+ for(let element=target;element&&element!==svg;element=element.parentElement){
+   const bone=animatorRig.find(item=>item.element===element);
+   if(bone)return bone;
+ }
+ return null;
+}
+function animatorPointerMove(event){
+ if(!animatorDrag)return;
+ if(animatorDrag.type==="center"){
+   const point=userPointAt(event.clientX,event.clientY);
+   const next={x:animatorDrag.offset.x+point.x-animatorDrag.startPoint.x,y:animatorDrag.offset.y+point.y-animatorDrag.startPoint.y};
+   if(Math.hypot(next.x-animatorCenter.offset.x,next.y-animatorCenter.offset.y)>.001)animatorDrag.moved=true;
+   animatorCenter.offset=next;applyAnimatorPose();
+   return;
+ }
+ const {bone}=animatorDrag,pivot=getAnimatorJointScreenPoint(bone);if(!pivot)return;
+ const angle=Math.atan2(event.clientY-pivot.y,event.clientX-pivot.x)*180/Math.PI;
+ const nextAngle=animatorDrag.angle+normalizeAngle(angle-animatorDrag.startAngle);
+ if(Math.abs(normalizeAngle(nextAngle-bone.angle))>.001)animatorDrag.moved=true;
+ changeAnimatorAngle(nextAngle,{record:false});
+}
+function animatorPointerUp(){
+ if(animatorDrag?.moved)recordAnimatorHistory();
+ animatorDrag=null;
+}
+$("animatorRig").addEventListener("click",()=>readAnimatorRig());
+$("animatorShowPivots").addEventListener("change",event=>$("animatorCanvas").classList.toggle("show-pivots",event.target.checked));
+$("animatorAngle").addEventListener("input",event=>changeAnimatorAngle(event.target.value,{record:false}));
+$("animatorAngle").addEventListener("change",recordAnimatorHistory);
+$("animatorAngleNumber").addEventListener("change",event=>changeAnimatorAngle(event.target.value));
+$("animatorReset").addEventListener("click",()=>changeAnimatorAngle(0));
+$("animatorResetPose").addEventListener("click",resetAnimatorPose);
+$("animatorAddFrame").addEventListener("click",saveAnimatorPose);
+$("animatorSavePose").addEventListener("click",()=>saveAnimatorSvg(false));
+$("animatorSaveAnimated").addEventListener("click",()=>saveAnimatorSvg(true));
+$("animatorSaveProject").addEventListener("click",saveAnimatorProject);
+$("animatorLoadProject").addEventListener("click",()=>$("animatorProjectFile").click());
+$("animatorProjectFile").addEventListener("change",event=>{
+ const file=event.target.files?.[0];if(file)loadAnimatorProject(file);event.target.value="";
+});
+$("animatorPrev").addEventListener("click",()=>selectAnimatorFrame((animatorFrameIndex-1+animatorFrames.length)%animatorFrames.length));
+$("animatorNext").addEventListener("click",()=>selectAnimatorFrame((animatorFrameIndex+1)%animatorFrames.length));
+$("animatorDuplicateFrame").addEventListener("click",()=>{
+ if(animatorFrameIndex<0)return;
+ if(animatorPlayback)stopAnimatorPlayback();
+ animatorFrames.splice(animatorFrameIndex+1,0,{angles:{...animatorFrames[animatorFrameIndex].angles}});
+ selectAnimatorFrame(animatorFrameIndex+1);
+ recordAnimatorHistory();
+});
+$("animatorDeleteFrame").addEventListener("click",()=>{
+ if(animatorFrameIndex<0)return;
+ if(animatorPlayback)stopAnimatorPlayback();
+ animatorFrames.splice(animatorFrameIndex,1);
+ animatorFrameIndex=animatorFrames.length?Math.min(animatorFrameIndex,animatorFrames.length-1):-1;
+ if(animatorFrameIndex>=0)applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
+ renderAnimatorFrames();recordAnimatorHistory();scheduleSessionSave();
+});
+$("animatorPlay").addEventListener("click",toggleAnimatorPlayback);
+$("animatorCanvas").addEventListener("pointerdown",animatorPointerDown);
+document.addEventListener("pointermove",animatorPointerMove);
+document.addEventListener("pointerup",animatorPointerUp);
+$("animatorFps").addEventListener("change",scheduleSessionSave);
 function openSessionDatabase(){
  return new Promise((resolve,reject)=>{
    if(!window.indexedDB){reject(new Error("Session storage is unavailable in this browser."));return}
@@ -1357,18 +1928,27 @@ function scheduleSessionSave(){
 function flushSessionSave(){
  if(!sessionReady||!continueSession)return;
  clearTimeout(sessionSaveTimer);sessionSaveTimer=null;
- const host=builderEnabled?$("bldCanvas"):$("canvas");
+ const host=builderEnabled?$("bldCanvas"):animatorEnabled?$("animatorCanvas"):$("canvas");
  const session={
    version:1,
-   svg:svg?serializeSvg():"",
+   svg:svg?(animatorEnabled&&animatorBaseSvg?animatorBaseSvg:serializeSvg()):"",
    code:$("codeEditor").value,
    codeDirty,
    fileName:currentSaveName,
-   view:{visualEnabled,codeEnabled,builderEnabled},
+   view:{visualEnabled,codeEnabled,builderEnabled,animatorEnabled},
    viewport:{zoom,panX,scrollTop:host.scrollTop,scrollLeft:host.scrollLeft},
    selected:selected.map(element=>element.getAttribute("data-editor-key")).filter(Boolean),
    mode,
-   animationsStopped:svgAnimationsStopped
+   animationsStopped:svgAnimationsStopped,
+   imageConversionStrategy:imageConversionStrategy(),
+   animator:animatorEnabled?{
+     frames:animatorFrames.map(frame=>({angles:{...frame.angles}})),
+     frameIndex:animatorFrameIndex,
+     selectedId:animatorSelectedId,
+     fps:Number($("animatorFps").value)||8,
+     pose:Object.fromEntries(animatorRig.map(bone=>[bone.childId,bone.angle])),
+     centerOffset:animatorCenter?{...animatorCenter.offset}:null
+   }:null
  };
  const write=sessionWriteQueue.then(()=>persistSession(session));
  sessionWriteQueue=write.catch(error=>{
@@ -1382,6 +1962,27 @@ async function initializeSession(){
    const saved=await readSavedSession();
    continueSession=saved.enabled!==false;
    session=continueSession?saved.session:null;
+   let localStrategy=null;
+   try{
+     const value=localStorage.getItem("imageConversionStrategy");
+     if(["vectorized","pixelized"].includes(value))localStrategy=value;
+   }catch(error){console.warn("Could not read the image conversion preference:",error)}
+   let persistedStrategy=null;
+   const api=window.pywebview?.api;
+   if(typeof api?.get_image_conversion_strategy==="function"){
+     const result=await api.get_image_conversion_strategy();
+     if(result?.error)throw new Error(result.error);
+     if(["vectorized","pixelized"].includes(result?.strategy))persistedStrategy=result.strategy;
+   }
+   const sessionStrategy=session&&["vectorized","pixelized"].includes(session.imageConversionStrategy)?session.imageConversionStrategy:null;
+   const strategy=sessionStrategy||localStrategy||persistedStrategy;
+   if(strategy){
+     document.querySelector(`input[name="imageConversionStrategy"][value="${strategy}"]`).checked=true;
+     if(typeof api?.set_image_conversion_strategy==="function"&&strategy!==persistedStrategy){
+       const result=await api.set_image_conversion_strategy(strategy);
+       if(result?.error)throw new Error(result.error);
+     }
+   }
  }catch(error){
    console.warn("Could not restore the editing session:",error);
    $("codeStatus").textContent=`Could not restore the previous session: ${error.message}`;
@@ -1395,7 +1996,9 @@ async function initializeSession(){
      visualEnabled=view.visualEnabled!==false;
      codeEnabled=view.codeEnabled===true;
      builderEnabled=view.builderEnabled===true;
-     if(!visualEnabled&&!codeEnabled&&!builderEnabled)visualEnabled=true;
+     animatorEnabled=view.animatorEnabled===true;
+     if(animatorEnabled){visualEnabled=false;builderEnabled=false}
+     if(!visualEnabled&&!codeEnabled&&!builderEnabled&&!animatorEnabled)visualEnabled=true;
      svgAnimationsStopped=session.animationsStopped===true;
      currentSaveName=typeof session.fileName==="string"?session.fileName:"edited_artwork.svg";
      loadSvg(session.svg,{parsedDocument});
@@ -1406,7 +2009,7 @@ async function initializeSession(){
      zoom=Number.isFinite(viewport.zoom)?Math.max(.15,Math.min(5,viewport.zoom)):1;
      panX=Number.isFinite(viewport.panX)?viewport.panX:0;
      applyZoom();
-     const host=builderEnabled?$("bldCanvas"):$("canvas");
+     const host=builderEnabled?$("bldCanvas"):animatorEnabled?$("animatorCanvas"):$("canvas");
      host.scrollTop=Number.isFinite(viewport.scrollTop)?viewport.scrollTop:0;
      host.scrollLeft=Number.isFinite(viewport.scrollLeft)?viewport.scrollLeft:0;
      const selectedKeys=new Set(Array.isArray(session.selected)?session.selected:[]);
@@ -1419,6 +2022,28 @@ async function initializeSession(){
      updateAnimationStopButton();
      updateViewLayout();
      if(codeDirty)scheduleCodeHighlight();
+     if(animatorEnabled&&session.animator){
+       readAnimatorRig({saveBase:false});
+       const savedAnimator=session.animator;
+       if(Array.isArray(savedAnimator.frames)){
+         animatorFrames=savedAnimator.frames.filter(frame=>frame&&frame.angles&&typeof frame.angles==="object")
+           .map(frame=>({angles:{...frame.angles}}));
+       }
+       $("animatorFps").value=String(Math.max(1,Math.min(60,Number(savedAnimator.fps)||8)));
+       animatorSelectedId=typeof savedAnimator.selectedId==="string"?savedAnimator.selectedId:"";
+       if(savedAnimator.pose&&typeof savedAnimator.pose==="object"){
+         animatorRig.forEach(bone=>{bone.angle=Number(savedAnimator.pose[bone.childId])||0});
+         applyAnimatorPose();
+       }
+       animatorFrameIndex=Number.isInteger(savedAnimator.frameIndex)?savedAnimator.frameIndex:-1;
+       if(animatorCenter&&session.animator.centerOffset){
+         animatorCenter.offset={x:Number(session.animator.centerOffset.x)||0,y:Number(session.animator.centerOffset.y)||0};
+       }
+       renderAnimatorTree();renderAnimatorFrames();
+       if(animatorSelectedId===ANIMATOR_CENTER_ID)selectAnimatorCenter();
+       else selectAnimatorBone(animatorSelectedId);
+       resetAnimatorHistory();
+     }
    }else{
      console.warn("The saved session does not contain a valid SVG document.");
      loadSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300"></svg>');
@@ -1472,13 +2097,18 @@ function updateViewLayout(focusCode=false){
  const main=document.querySelector("main");
  $("visualView").hidden=!visualEnabled;$("codeView").hidden=!codeEnabled;
  const bv=$("builderView");if(bv)bv.hidden=!builderEnabled;
+ const av=$("animatorView");if(av)av.hidden=!animatorEnabled;
+ $("animatorCanvas").classList.toggle("show-pivots",$("animatorShowPivots").checked);
  $("visualTab").classList.toggle("active",visualEnabled);$("codeTab").classList.toggle("active",codeEnabled);
  const bt=$("builderTab");if(bt)bt.classList.toggle("active",builderEnabled);
+ const at=$("animatorTab");if(at)at.classList.toggle("active",animatorEnabled);
  $("visualTab").setAttribute("aria-pressed",String(visualEnabled));$("codeTab").setAttribute("aria-pressed",String(codeEnabled));
  if(bt)bt.setAttribute("aria-pressed",String(builderEnabled));
- const hasLeft = visualEnabled||builderEnabled;
+ if(at)at.setAttribute("aria-pressed",String(animatorEnabled));
+ const hasLeft = visualEnabled||builderEnabled||animatorEnabled;
  main.classList.toggle("split-view",hasLeft&&codeEnabled);main.classList.toggle("single-view",!(hasLeft&&codeEnabled));
  main.classList.toggle("split-builder-code",builderEnabled&&codeEnabled);
+ main.classList.toggle("split-animator-code",animatorEnabled&&codeEnabled);
  if(focusCode&&codeEnabled)$("codeEditor").focus();
  scheduleSessionSave();
 }
@@ -1496,8 +2126,8 @@ function setView(view){
      if(!codeEnabled) return;
      visualEnabled=false;
    } else {
-     visualEnabled=true; builderEnabled=false;
-     if(svg){ $("bldCanvas")?.replaceChildren(); $("canvas")?.replaceChildren(svg); }
+     visualEnabled=true; builderEnabled=false;animatorEnabled=false;
+     if(svg){ $("bldCanvas")?.replaceChildren();$("animatorCanvas")?.replaceChildren();$("canvas")?.replaceChildren(svg); }
      if(codeEnabled && !codeDirty) syncCodeFromVisual();
    }
    updateViewLayout(false);
@@ -1510,25 +2140,39 @@ function setView(view){
      if(!codeEnabled) return;
      builderEnabled=false;
    } else {
-     builderEnabled=true; visualEnabled=false;
-     if(svg){ $("canvas")?.replaceChildren(); $("bldCanvas")?.replaceChildren(svg); }
+     builderEnabled=true; visualEnabled=false;animatorEnabled=false;
+     if(svg){ $("canvas")?.replaceChildren();$("animatorCanvas")?.replaceChildren();$("bldCanvas")?.replaceChildren(svg); }
      if(codeEnabled && !codeDirty) syncCodeFromVisual();
    }
    updateViewLayout(false);
    return;
  }
+ if(view==="animator"){
+   const enabling=!animatorEnabled;
+   if(!enabling){
+     if(!codeEnabled)return;
+     animatorEnabled=false;
+   }else{
+     animatorEnabled=true;visualEnabled=false;builderEnabled=false;
+     if(svg){$("canvas").replaceChildren();$("bldCanvas").replaceChildren();$("animatorCanvas").replaceChildren(svg);refreshViewBoxOverlay()}
+     if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+   }
+   updateViewLayout(false);
+   if(animatorEnabled)renderAnimatorFrames();
+   return;
+ }
  if(view==="code"){
    const enabling=!codeEnabled;
    if(!enabling){
-     if(!visualEnabled && !builderEnabled) return;
-     if((visualEnabled||builderEnabled)&&codeDirty&&!applyCode())return;
+     if(!visualEnabled && !builderEnabled&&!animatorEnabled) return;
+     if((visualEnabled||builderEnabled||animatorEnabled)&&codeDirty&&!applyCode())return;
      codeEnabled=false;
    } else {
      codeEnabled=true;
      if(!codeDirty) syncCodeFromVisual();
    }
-   updateViewLayout(codeEnabled && !(visualEnabled||builderEnabled));
-   if(codeEnabled && !(visualEnabled||builderEnabled)) $("codeEditor")?.focus();
+   updateViewLayout(codeEnabled && !(visualEnabled||builderEnabled||animatorEnabled));
+   if(codeEnabled && !(visualEnabled||builderEnabled||animatorEnabled)) $("codeEditor")?.focus();
    return;
  }
 }
@@ -1545,6 +2189,7 @@ function applyCode(){
 }
 $("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
 const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
+const _animatorTab=$("animatorTab");if(_animatorTab)_animatorTab.onclick=()=>setView("animator");
 updateViewLayout();renderCodeHighlight();
 initializeSession().catch(error=>{
  console.error("Could not initialize the editing session:",error);
@@ -1559,11 +2204,11 @@ $("codeEditor").addEventListener("input",()=>{
  scheduleSessionSave();
  scheduleCodeHighlight();
  if(previewTimer)clearTimeout(previewTimer);
- if(largeDocument&&(visualEnabled||builderEnabled)&&codeEnabled){
+ if(largeDocument&&(visualEnabled||builderEnabled||animatorEnabled)&&codeEnabled){
    $("codeStatus").textContent="Large SVG: automatic preview paused. Use Apply Code to update the canvas.";
    return;
  }
- if((visualEnabled||builderEnabled)&&codeEnabled){
+ if((visualEnabled||builderEnabled||animatorEnabled)&&codeEnabled){
    previewTimer=setTimeout(()=>{
      const source=$("codeEditor").value,doc=new DOMParser().parseFromString(source,"image/svg+xml"),err=doc.documentElement?.localName==="parsererror"?doc.documentElement:null;
      if(err||doc.documentElement?.localName!=="svg"){$("codeStatus").textContent="Preview waiting for valid SVG";return;}

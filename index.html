@@ -9,6 +9,7 @@
     <button id="visualTab" class="tab active" type="button" aria-pressed="true">Visual</button>
     <button id="codeTab" class="tab" type="button" aria-pressed="false">Code</button>
     <button id="builderTab" class="tab" type="button" aria-pressed="false">Builder</button>
+    <button id="animatorTab" class="tab" type="button" aria-pressed="false">Animator</button>
   </nav>
   <div class="file-actions">
     <button id="settings" class="icon-button" type="button" aria-label="Settings" title="Settings">
@@ -217,6 +218,43 @@
       <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="SVG code" placeholder="Load an SVG or paste code here..."></textarea>
     </div>
     <div id="codeError" class="code-error" role="status"></div>
+  </section>
+  <section id="animatorView" class="view-panel animator-view" hidden>
+    <aside class="animator-side">
+      <h3>Rig / Hierarchy</h3>
+      <button id="animatorRig" type="button">Read pivots</button>
+      <label class="animator-toggle"><input id="animatorShowPivots" type="checkbox" checked> Show pivots</label>
+      <div id="animatorStatus" class="animator-status" role="status">Load an SVG with pivot connections to begin.</div>
+      <div id="animatorTree" class="animator-tree"><p class="muted">No rig loaded.</p></div>
+      <hr>
+      <h3>Selected Joint / Center</h3>
+      <div id="animatorSelected" class="selected">None</div>
+      <label for="animatorAngle">Angle <output id="animatorAngleOut">0°</output></label>
+      <input id="animatorAngle" type="range" min="-180" max="180" value="0">
+      <input id="animatorAngleNumber" type="number" min="-180" max="180" value="0" aria-label="Joint angle">
+      <div class="tools"><button id="animatorReset" type="button">Reset joint</button><button id="animatorResetPose" type="button">Reset pose</button></div>
+    </aside>
+    <section class="animator-workspace">
+      <div class="animator-canvas-wrap"><div id="animatorCanvas" class="canvas" tabindex="0"><div class="empty">Load an SVG to animate.</div></div></div>
+      <div class="animator-timeline">
+        <div class="animator-timeline-toolbar">
+          <strong>Frames</strong>
+          <label>FPS <input id="animatorFps" type="number" min="1" max="60" value="8"></label>
+          <button id="animatorPrev" type="button" title="Previous frame">◀</button>
+          <button id="animatorPlay" type="button">Play</button>
+          <button id="animatorNext" type="button" title="Next frame">▶</button>
+          <button id="animatorAddFrame" type="button">Add frame</button>
+          <button id="animatorDuplicateFrame" type="button">Duplicate</button>
+          <button id="animatorDeleteFrame" type="button">Delete</button>
+          <button id="animatorSavePose" type="button">Save pose</button>
+          <button id="animatorSaveProject" type="button" disabled>Save project</button>
+          <button id="animatorLoadProject" type="button">Load project</button>
+          <button id="animatorSaveAnimated" type="button" disabled>Save animated</button>
+        </div>
+        <div id="animatorFrames" class="animator-frames" role="tablist" aria-label="Animation frames"></div>
+        <input id="animatorProjectFile" type="file" accept=".svgaproj,application/json" hidden>
+      </div>
+    </section>
   </section>
 </main>
 <script src="app.js"></script></body></html>

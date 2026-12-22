@@ -23,6 +23,7 @@ class EditorApi:
         self.window = None
         self.last_directories = {"load": None, "import": None, "save": None}
         self.continue_session = True
+        self.image_conversion_strategy = "vectorized"
         self.settings_file = self._settings_file()
         self._load_settings()
 
@@ -54,6 +55,9 @@ class EditorApi:
                 self.last_directories[purpose] = Path(directory).expanduser()
         if isinstance(settings.get("continue_session"), bool):
             self.continue_session = settings["continue_session"]
+        strategy = settings.get("image_conversion_strategy")
+        if isinstance(strategy, str) and strategy in {"vectorized", "pixelized"}:
+            self.image_conversion_strategy = strategy
 
     def _save_settings(self):
         try:
@@ -63,6 +67,7 @@ class EditorApi:
                 for purpose, directory in self.last_directories.items()
             }
             settings["continue_session"] = self.continue_session
+            settings["image_conversion_strategy"] = self.image_conversion_strategy
             self.settings_file.write_text(
                 json.dumps(settings, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -89,6 +94,19 @@ class EditorApi:
             except OSError as exc:
                 return {"error": f"Could not remove the saved session: {exc}"}
         return {"enabled": self.continue_session}
+
+    def get_image_conversion_strategy(self):
+        """Return the persisted raster-to-SVG conversion strategy."""
+        return {"strategy": self.image_conversion_strategy}
+
+    def set_image_conversion_strategy(self, strategy):
+        """Persist the selected raster-to-SVG conversion strategy."""
+        if not isinstance(strategy, str) or strategy not in {"vectorized", "pixelized"}:
+            return {"error": "Invalid image conversion strategy."}
+        self.image_conversion_strategy = strategy
+        if not self._save_settings():
+            return {"error": "Could not save the image conversion strategy."}
+        return {"strategy": self.image_conversion_strategy}
 
     def get_session_state(self):
         """Return the saved editing session when session continuation is enabled."""
@@ -299,6 +317,35 @@ class EditorApi:
         if not files:
             return {"saved": False, "cancelled": True}
 
+        chosen = files[0] if isinstance(files, (list, tuple)) else files
+        path = Path(chosen)
+        self._remember_directory("save", path.parent)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return {"saved": False, "error": str(exc)}
+        return {"saved": True, "path": str(path)}
+
+    def save_animation_project(self, content="", suggested_name="animation.svgaproj"):
+        """Save editable Animator poses and their source SVG."""
+        name = suggested_name or "animation.svgaproj"
+        if not name.lower().endswith(".svgaproj"):
+            name += ".svgaproj"
+        if not content or not content.strip():
+            return {"saved": False, "error": "There is no animation project to save."}
+        if len(content.encode("utf-8")) > 128 * 1024 * 1024:
+            return {"saved": False, "error": "The animation project exceeds the 128 MB limit."}
+        dialog_options = {
+            "save_filename": name,
+            "file_types": ("SVG Animator project (*.svgaproj)",),
+        }
+        directory = self.last_directories["save"]
+        if directory and directory.is_dir():
+            dialog_options["directory"] = str(directory)
+        files = self.window.create_file_dialog(webview.FileDialog.SAVE, **dialog_options)
+        if not files:
+            return {"saved": False, "cancelled": True}
         chosen = files[0] if isinstance(files, (list, tuple)) else files
         path = Path(chosen)
         self._remember_directory("save", path.parent)
