@@ -39,6 +39,8 @@ The Linux build creates one executable file at `build/SVGEditor`; run it directl
 
 Open `index.html` in a browser. Raster image vectorization requires the desktop app and its Python dependencies.
 
+In the desktop app, loading or importing an SVG also resolves local SVG files referenced by `href` on a `<g>` for display. The referenced drawing is a visual overlay at the group's origin: clicking it selects the hosting group, but its own elements and IDs are excluded from editing and pivot logic. The host's original contents, including pivot markers, remain intact. Code and saved SVGs retain the original `href` and group contents. Relative references must stay within the loaded SVG's directory, and the linked files must remain available for the artwork to render outside the editor.
+
 ## Usage
 
 1. In **Settings**, choose an **Image conversion strategy**: **Vectorized** or **Pixelized**. The choice is remembered and applies to both **Load** and **Import**. Vectorized raster images are traced into editable shapes; Pixelized images become SVG rectangles aligned to the original pixel grid, preserving each pixel's color and transparency while merging adjacent same-color pixels to reduce SVG size. The pixel rectangles are grouped as one selectable part. Under **Scaling**, enable **Round numbers** to round numeric values in SVG transforms to one decimal place; this preference persists across application restarts independently of **Continue where you left off**.

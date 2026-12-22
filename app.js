@@ -12,8 +12,31 @@ function svgFilenameFor(fileName){
  return `${stem||"edited_artwork"}.svg`;
 }
 function labelFor(el,i){return el.id||el.getAttribute("inkscape:label")||el.getAttribute("aria-label")||`${el.tagName.toLowerCase()} ${i+1}`}
-function wrappers(){return svg?[...svg.querySelectorAll(":scope [data-editor-wrapper]")]:[]}
+function isEditorExternalVisual(element){return !!element?.closest?.("[data-editor-external-visual]")}
+function editorElements(root,selector){return[...(root?.querySelectorAll(selector)||[])].filter(element=>!isEditorExternalVisual(element))}
+function externalVisualHost(target){
+ const visual=target?.closest?.("[data-editor-external-visual]");
+ let host=null;
+ for(let node=visual?.parentElement;node&&node!==svg;node=node.parentElement){
+   if(node.hasAttribute("data-editor-external-href")&&!isEditorExternalVisual(node))host=node;
+ }
+ return host;
+}
+function wrappers(){return editorElements(svg,":scope [data-editor-wrapper]")}
 function wrapperOf(el){return el?.closest?.("[data-editor-wrapper]")||null}
+function editorBBox(element){
+ const overlays=[...(element.matches?.("[data-editor-external-visual]")?[element]:[]),...element.querySelectorAll("[data-editor-external-visual]")];
+ const styles=overlays.map(overlay=>overlay.getAttribute("style"));
+ try{
+   overlays.forEach(overlay=>overlay.style.display="none");
+   return element.getBBox();
+ }finally{
+   overlays.forEach((overlay,index)=>{
+     if(styles[index]===null)overlay.removeAttribute("style");
+     else overlay.setAttribute("style",styles[index]);
+   });
+ }
+}
 function updateAnimationStopButton(){
  const button=$("stopAnimations");
  button.classList.toggle("is-enabled",!svgAnimationsStopped);
@@ -49,7 +72,7 @@ function viewBoxOf(){
 function applyViewBox(vb){svg.setAttribute("viewBox",[round2(vb.x),round2(vb.y),round2(vb.w),round2(vb.h)].join(" "))}
 function viewBoxEnsure(){
  let vb=viewBoxOf();if(vb)return vb;
- let b=null;try{b=svg.getBBox()}catch(e){b=null}
+ let b=null;try{b=editorBBox(svg)}catch(e){b=null}
  vb=(b&&isFinite(b.width)&&b.width>0&&b.height>0)?{x:b.x,y:b.y,w:b.width,h:b.height}:{x:0,y:0,w:100,h:100};
  applyViewBox(vb);return vb;
 }
@@ -110,7 +133,7 @@ function refreshSelectionOverlay(){
  overlay.setAttribute("pointer-events","none");
  selected.forEach(element=>{
    try{
-     const bounds=element.getBBox(),matrix=rootInverse.multiply(element.getCTM());
+     const bounds=editorBBox(element),matrix=rootInverse.multiply(element.getCTM());
      const points=[
        [bounds.x,bounds.y],[bounds.x+bounds.width,bounds.y],
        [bounds.x+bounds.width,bounds.y+bounds.height],[bounds.x,bounds.y+bounds.height]
@@ -186,6 +209,7 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  const doc=parsedDocument||new DOMParser().parseFromString(source,"image/svg+xml");
  if(doc.documentElement?.localName==="parsererror"||doc.documentElement?.localName!=="svg"){alert("The file is not a valid SVG.");return false}
  svg=document.adoptNode(doc.documentElement);svg.removeAttribute("width");svg.removeAttribute("height");
+ if(svg.querySelector("[data-editor-external-content]"))restoreExternalSvgReferences(svg);
  if(roundTransformNumbers)roundSvgTransformAttributes(svg);
  resetAnimatorState(true);
  svg.style.maxWidth="none";svg.style.maxHeight="none";svg.style.width="auto";svg.style.height="auto";
@@ -215,7 +239,7 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
 }
 function prepareDrawableElements(root){
  const elements=[];
- root.querySelectorAll(".pivot").forEach(el=>{
+ editorElements(root,".pivot").forEach(el=>{
    if(!el.matches(drawable)||el.closest("defs,clipPath,mask,marker,pattern,symbol"))return;
    const currentWrapper=el.parentElement?.matches("[data-editor-wrapper]")?el.parentElement:null;
    if(currentWrapper?.firstElementChild===el)return;
@@ -223,10 +247,10 @@ function prepareDrawableElements(root){
    wrapper.setAttribute("data-editor-wrapper",key);el.parentNode.insertBefore(wrapper,el);wrapper.appendChild(el);
    el.setAttribute("data-editor-key",key);wrapper.dataset.tx="0";wrapper.dataset.ty="0";wrapper.dataset.angle="0";wrapper.dataset.sx="1";wrapper.dataset.sy="1";wrapper.dataset.label=labelFor(el,keyCounter);
  });
- root.querySelectorAll(drawable).forEach(el=>{
+ editorElements(root,drawable).forEach(el=>{
    if(el.closest("[data-editor-wrapper]"))return;
    if(el.closest("defs,clipPath,mask,marker,pattern,symbol"))return;
-   if(el.localName==="g"&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return;
+   if(el.localName==="g"&&!el.hasAttribute("data-editor-external-href")&&el.hasAttribute("transform")&&el.children.length===1&&el.firstElementChild.matches(drawable))return;
    elements.push(el);
  });
  elements.forEach((el,i)=>{
@@ -347,7 +371,7 @@ $("roundTransformNumbers").addEventListener("change",event=>{
 function importGroupId(fileName){
  const base=fileName.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"_");
  let id=/^[A-Za-z_]/.test(base)?base:`import_${base||"file"}`;
- const existing=new Set([...svg.querySelectorAll("[id]")].map(el=>el.id));
+ const existing=new Set(editorElements(svg,"[id]").map(el=>el.id));
  const root=id;let suffix=2;
  while(existing.has(id))id=`${root}_${suffix++}`;
  return id;
@@ -372,7 +396,7 @@ function importSvg(source,fileName){
  return true;
 }
 function directChildWrappers(node){
- return [...node.children].filter(x=>x.hasAttribute("data-editor-wrapper"));
+ return [...node.children].filter(x=>x.hasAttribute("data-editor-wrapper")&&!isEditorExternalVisual(x));
 }
 function addTreeBranch(parent,host,offset=0){
  const children=directChildWrappers(parent),end=Math.min(offset+MAX_TREE_ROWS,children.length);
@@ -465,6 +489,8 @@ function selectTreeRow(row,wrapper,event){
  select(element,{additive:event.shiftKey,toggle:event.ctrlKey||event.metaKey});
 }
 function preferredSelectionElement(target){
+ const externalHost=externalVisualHost(target);
+ if(externalHost)return externalHost;
  const hit=target.closest("[data-editor-key]");
  if(!hit)return null;
  if(hit.classList.contains("pivot"))return hit;
@@ -475,6 +501,8 @@ function preferredSelectionElement(target){
  return hit;
 }
 function preciseSelectionElement(target){
+ const externalHost=externalVisualHost(target);
+ if(externalHost)return externalHost;
  const element=target.closest(drawable);
  if(!element||element===svg||!svg.contains(element)||element.closest("defs,clipPath,mask,marker,pattern,symbol,[data-editor-overlay]"))return null;
  if(element.hasAttribute("data-editor-key"))return element;
@@ -500,7 +528,7 @@ function parentPoint(el,x,y){
 }
 function centerInParent(el){
  const w=wrapperOf(el),parent=w.parentElement,inv=parent.getCTM().inverse(),old=w.getAttribute("transform");w.removeAttribute("transform");
- const m=el.getCTM(),b=el.getBBox(),pts=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{const p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m).matrixTransform(inv)});
+ const m=el.getCTM(),b=editorBBox(el),pts=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{const p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m).matrixTransform(inv)});
  const c={x:(Math.min(...pts.map(p=>p.x))+Math.max(...pts.map(p=>p.x)))/2,y:(Math.min(...pts.map(p=>p.y))+Math.max(...pts.map(p=>p.y)))/2};if(old!==null)w.setAttribute("transform",old);return c;
 }
 function roundTransformValue(value){const rounded=Math.round(value*10)/10;return Object.is(rounded,-0)?0:rounded}
@@ -509,7 +537,7 @@ function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.da
 function normalizeTransformValue(value,min=-Infinity){return roundTransformNumbers?Math.max(min,roundTransformValue(value)):value}
 function roundSvgTransformAttributes(root){
  const numberPattern=/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
- const elements=[...(root.matches?.("[transform]")?[root]:[]),...root.querySelectorAll("[transform]")];
+ const elements=[...(root.matches?.("[transform]")?[root]:[]),...editorElements(root,"[transform]")];
  elements.forEach(element=>{
    const value=element.getAttribute("transform");
    element.setAttribute("transform",value.replace(numberPattern,number=>formatTransformValue(Number(number))));
@@ -696,9 +724,9 @@ function copySelection(){
  clipboard=[...copiedGroups.values()];
 }
 function makeCloneIdsUnique(root){
- const existing=new Set([...svg.querySelectorAll("[id]")].map(element=>element.id));
+ const existing=new Set(editorElements(svg,"[id]").map(element=>element.id));
  const replacements=new Map();
- [...(root.matches("[id]")?[root]:[]),...root.querySelectorAll("[id]")].forEach(element=>{
+ [...(root.matches("[id]")&&!isEditorExternalVisual(root)?[root]:[]),...editorElements(root,"[id]")].forEach(element=>{
    const oldId=element.id;
    if(!oldId)return;
    let nextId=oldId,suffix=2;
@@ -707,7 +735,7 @@ function makeCloneIdsUnique(root){
    if(nextId!==oldId){element.id=nextId;replacements.set(oldId,nextId)}
  });
  if(!replacements.size)return;
- const nodes=[root,...root.querySelectorAll("*")];
+ const nodes=[root,...editorElements(root,"*")];
  nodes.forEach(element=>[...element.attributes].forEach(attribute=>{
    let value=attribute.value;
    if(value.startsWith("#")&&replacements.has(value.slice(1)))value="#"+replacements.get(value.slice(1));
@@ -724,7 +752,7 @@ function pasteSelection(){
  clipboard.forEach(({node,source,selectedKeys})=>{
    const clone=node.cloneNode(true);
    clone.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
-   const selectedClones=selectedKeys.map(key=>[...clone.querySelectorAll("[data-editor-key]")].find(element=>element.getAttribute("data-editor-key")===key)).filter(Boolean);
+   const selectedClones=selectedKeys.map(key=>editorElements(clone,"[data-editor-key]").find(element=>element.getAttribute("data-editor-key")===key)).filter(Boolean);
    makeCloneIdsUnique(clone);
    assignNewKeys(clone);
    svg.insertBefore(clone,source?.parentElement===svg?source.nextSibling:null);
@@ -754,7 +782,8 @@ $("reset").onclick=resetSelectionTransforms;$("bldReset").onclick=resetSelection
 async function importSelectedFile(f,imageMode="vectorized"){
  const extension=f.name.split(".").pop().toLowerCase();
  if(extension==="svg"||f.type==="image/svg+xml"){
-   return importSvg(await f.text(),f.name);
+   const result=await inlineSvgGroupReferences(await f.text(),f.sourcePath||"");
+   return importSvg(result.source,f.name);
  }
  if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
    throw new Error("Select an SVG or a PNG, JPEG, WebP, BMP, or TIFF image.");
@@ -795,9 +824,12 @@ async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
    const f=files[0];
    const extension=f.name.split(".").pop().toLowerCase();
    if(extension==="svg"||f.type==="image/svg+xml"){
-     const source=await f.text();
-     if(loadSvg(source))currentSaveName=svgFilenameFor(f.name);
-     if(codeEnabled&&!codeDirty)syncCodeFromVisual();
+     const originalSource=await f.text(),result=await inlineSvgGroupReferences(originalSource,f.sourcePath||"");
+     if(loadSvg(result.source)){
+       currentSaveName=svgFilenameFor(f.name);
+       if(result.changed)showOriginalCodeSource(originalSource);
+     }
+     if(codeEnabled&&!codeDirty&&!result.changed)syncCodeFromVisual();
      return;
    }
    if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
@@ -836,7 +868,89 @@ function nativeFileFromEntry(entry){
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
  const extension=entry.name.split(".").pop().toLowerCase();
  const types={svg:"image/svg+xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",bmp:"image/bmp",tif:"image/tiff",tiff:"image/tiff"};
- return new File([bytes],entry.name,{type:types[extension]||"application/octet-stream"});
+ const file=new File([bytes],entry.name,{type:types[extension]||"application/octet-stream"});
+ file.sourcePath=entry.path||"";
+ return file;
+}
+async function inlineSvgGroupReferences(source,sourcePath){
+ const parsed=new DOMParser().parseFromString(source,"image/svg+xml");
+ if(parsed.documentElement?.localName==="parsererror"||parsed.documentElement?.localName!=="svg"){
+   throw new Error("The file is not a valid SVG.");
+ }
+ const api=window.pywebview?.api,root=parsed.documentElement,visited=new Set(sourcePath?[sourcePath]:[]);
+ let changed=false;
+ async function inlineReferences(svgRoot,currentPath,ancestry,depth=0){
+   if(depth>32)throw new Error("SVG references exceed the 32-file nesting limit.");
+   for(const group of [...svgRoot.querySelectorAll("g")]){
+     if(!group.isConnected)continue;
+     if(group.parentElement?.closest?.("[data-editor-external-href]"))continue;
+     const href=(group.getAttribute("href")||group.getAttributeNS("http://www.w3.org/1999/xlink","href")||"").trim();
+     if(!href||href.startsWith("#"))continue;
+     changed=true;
+     if(typeof api?.read_svg_reference!=="function"||!currentPath){
+       throw new Error(`Cannot resolve external SVG "${href}" without loading the source from the desktop file picker.`);
+     }
+     const result=await api.read_svg_reference(currentPath,href);
+     if(result?.error)throw new Error(result.error);
+     if(typeof result?.content!=="string"||typeof result.path!=="string"){
+       throw new Error(`Could not read the referenced SVG "${href}".`);
+     }
+     if(ancestry.has(result.path))throw new Error(`Circular SVG reference detected at "${href}".`);
+     const referenced=new DOMParser().parseFromString(result.content,"image/svg+xml");
+     if(referenced.documentElement?.localName==="parsererror"||
+        referenced.documentElement?.localName!=="svg"||referenced.documentElement.namespaceURI!==NS){
+       throw new Error(`The referenced file "${href}" is not a valid SVG.`);
+     }
+     const nextAncestry=new Set(ancestry);nextAncestry.add(result.path);
+     await inlineReferences(referenced.documentElement,result.path,nextAncestry,depth+1);
+     const viewBox=(referenced.documentElement.getAttribute("viewBox")||"").trim().split(/[\s,]+/).map(Number);
+     let content=[...referenced.documentElement.childNodes];
+     const topLevelElements=content.filter(node=>node.nodeType===1);
+     const matchingRoot=topLevelElements.length===1&&topLevelElements[0].localName==="g"&&
+       topLevelElements[0].getAttribute("id")===group.getAttribute("id");
+     if(matchingRoot){
+       const sourceGroup=topLevelElements[0],attributes=[...sourceGroup.attributes].filter(attribute=>attribute.name!=="id");
+       content=[...sourceGroup.childNodes];
+       if(attributes.length){
+         const wrapper=parsed.createElementNS(NS,"g");
+         attributes.forEach(attribute=>wrapper.setAttributeNS(attribute.namespaceURI,attribute.name,attribute.value));
+         content.forEach(node=>wrapper.appendChild(parsed.importNode(node,true)));
+         content=[wrapper];
+       }
+     }
+     const originalStyle=group.getAttribute("style");
+     group.setAttribute("data-editor-external-had-style",String(originalStyle!==null));
+     group.setAttribute("data-editor-external-style",originalStyle||"");
+     group.setAttribute("data-editor-external-href",href);
+     group.setAttribute("data-editor-external-href-attribute",
+       group.hasAttribute("href")?"href":"xlink:href");
+     group.style.setProperty("visibility","hidden","important");
+     group.style.setProperty("pointer-events","none","important");
+     group.removeAttribute("href");
+     group.removeAttributeNS("http://www.w3.org/1999/xlink","href");
+     const visual=parsed.createElementNS(NS,"g");
+     visual.setAttribute("data-editor-external-visual","");
+     visual.style.setProperty("visibility","visible","important");
+     visual.style.setProperty("pointer-events","visiblePainted","important");
+     visual.setAttribute("aria-hidden","true");
+     group.appendChild(visual);
+     let target=visual;
+     if(viewBox.length===4&&viewBox.slice(0,2).every(Number.isFinite)&&(viewBox[0]||viewBox[1])){
+       target=parsed.createElementNS(NS,"g");
+       target.setAttribute("transform",`translate(${-viewBox[0]} ${-viewBox[1]})`);
+       visual.appendChild(target);
+     }
+     content.forEach(node=>target.appendChild(parsed.importNode(node,true)));
+   }
+ }
+ await inlineReferences(root,sourcePath,visited);
+ return{source:new XMLSerializer().serializeToString(root),changed};
+}
+function showOriginalCodeSource(source){
+ const editor=$("codeEditor");
+ editor.value=source;codeDirty=false;resetCodeHistory(source);
+ $("codeStatus").textContent="SVG source preserved; linked groups are expanded visually.";
+ $("codeError").textContent="";scheduleCodeHighlight();
 }
 async function openSelectedFiles(importOnly){
  const api=window.pywebview?.api;
@@ -890,13 +1004,13 @@ function startElementDrag(e,host){
  else if(e.shiftKey)select(el,{additive:true});
  else if(!selected.includes(el))select(el);
  if(deselectedWithModifier)return;
- if(builderEnabled&&codeEnabled&&selected.includes(el))navigateCodeToElement(el);
+ if((builderEnabled||visualEnabled)&&codeEnabled&&selected.includes(el))navigateCodeToElement(el);
  const items=topSelectedWrappers().map(wrapper=>{
    const item=wrapper.firstElementChild;
    return item?{el:item,tx:+wrapper.dataset.tx||0,ty:+wrapper.dataset.ty||0,angle:+wrapper.dataset.angle||0,sx:+wrapper.dataset.sx||1,sy:+wrapper.dataset.sy||1}:null;
  }).filter(Boolean);
  if(!items.length)return;
- const p=parentPoint(el,e.clientX,e.clientY),center=centerInParent(el),bounds=el.getBBox();
+ const p=parentPoint(el,e.clientX,e.clientY),center=centerInParent(el),bounds=editorBBox(el);
  const item=items.find(entry=>entry.el===el)||items[0],actualCenter={x:center.x+item.tx,y:center.y+item.ty};
  const startVector=vectorInUnrotatedAxes(p,actualCenter,item.angle);
  drag={
@@ -1079,7 +1193,7 @@ function finishPathCutter(){
   pathCutterStroke=null;
   if(stroke.length<2)return;
   const radius=Number($("pathCutterRadius")?.value||8);
-  const candidates=[...svg.querySelectorAll("path")].filter(p=>
+  const candidates=editorElements(svg,"path").filter(p=>
     !p.closest("defs,clipPath,mask,marker,pattern,symbol") &&
     !p.hasAttribute("data-editor-overlay") &&
     !p.closest("[data-editor-overlay]")
@@ -1176,19 +1290,47 @@ document.addEventListener("keydown",e=>{
  else if(mod&&key==="v"){e.preventDefault();pasteSelection()}
  else if(mod&&key==="y"){e.preventDefault();animatorEnabled?restoreAnimatorHistory("redo"):redo()}
  else if(mod&&key==="z"){e.preventDefault();animatorEnabled?restoreAnimatorHistory(e.shiftKey?"redo":"undo"):e.shiftKey?redo():undo()}
- else if(mod&&key==="a"){e.preventDefault();setSelection([...svg.querySelectorAll("[data-editor-key]")],{flash:false})}
+ else if(mod&&key==="a"){e.preventDefault();setSelection(editorElements(svg,"[data-editor-key]"),{flash:false})}
  else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
  else if(e.key==="Escape"){treeSelectionAnchor=null;setSelection([])}
 });
-function serializeSvg(codeTarget=null){
+function restoreExternalSvgReferences(root){
+ const linkedGroups=[...root.querySelectorAll("[data-editor-external-href]")].reverse();
+ linkedGroups.forEach(group=>{
+   const originalContent=group.getAttribute("data-editor-external-content");
+   if(originalContent!==null){
+     const source=new DOMParser().parseFromString(`<svg xmlns="${NS}" xmlns:xlink="http://www.w3.org/1999/xlink">${originalContent}</svg>`,"image/svg+xml");
+     if(source.documentElement?.localName==="parsererror")throw new Error("Could not restore a linked SVG group's original contents.");
+     group.replaceChildren(...[...source.documentElement.childNodes].map(node=>document.importNode(node,true)));
+   }else group.querySelectorAll("[data-editor-external-visual]").forEach(visual=>visual.remove());
+   const href=group.getAttribute("data-editor-external-href");
+   if(group.getAttribute("data-editor-external-href-attribute")==="xlink:href"){
+     group.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",href);
+   }else group.setAttribute("href",href);
+   if(group.getAttribute("data-editor-external-had-style")==="true"){
+     group.setAttribute("style",group.getAttribute("data-editor-external-style")||"");
+   }else group.removeAttribute("style");
+   group.removeAttribute("data-editor-external-href");
+   group.removeAttribute("data-editor-external-href-attribute");
+   group.removeAttribute("data-editor-external-had-style");
+   group.removeAttribute("data-editor-external-style");
+   group.removeAttribute("data-editor-external-content");
+ });
+}
+function serializeSvg(codeTarget=null,{preserveLinkedContent=false}={}){
  if(!svg)return "";
  const clone=svg.cloneNode(true);
+ let target=null;
  if(codeTarget&&svg.contains(codeTarget)){
    const path=[];
    for(let node=codeTarget;node!==svg;node=node.parentNode)path.unshift([...node.parentNode.childNodes].indexOf(node));
-   const target=path.reduce((node,index)=>node.childNodes[index],clone);
+   target=path.reduce((node,index)=>node.childNodes[index],clone);
+   for(let node=target;node&&node!==clone;node=node.parentElement){
+     if(node.hasAttribute("data-editor-external-href")){target=node;break}
+   }
    target.setAttribute("data-editor-code-target","selected");
  }
+ if(!preserveLinkedContent)restoreExternalSvgReferences(clone);
  clone.removeAttribute("data-editor-stop-animations");
  clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],[data-editor-animator-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
@@ -1203,15 +1345,27 @@ function serializeSvg(codeTarget=null){
    }
  });
  clone.querySelectorAll("*").forEach(el=>{el.classList.remove("editor-selected");if(!el.getAttribute("class"))el.removeAttribute("class")});
- clone.querySelectorAll("[data-editor-key]").forEach(el=>el.removeAttribute("data-editor-key"));
+ editorElements(clone,"[data-editor-key]").forEach(el=>el.removeAttribute("data-editor-key"));
  clone.removeAttribute("style");
  return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(clone);
 }
 function navigateCodeToElement(element){
  if(!codeEnabled||codeDirty||!element||!svg?.contains(element))return;
- const editor=$("codeEditor"),source=serializeSvg(element),marker='data-editor-code-target="selected"',markerIndex=source.indexOf(marker);
+ const editor=$("codeEditor"),currentSource=serializeSvg(),source=serializeSvg(element),marker='data-editor-code-target="selected"',markerIndex=source.indexOf(marker);
  if(markerIndex<0)return;
- const start=source.lastIndexOf("<",markerIndex),end=source.indexOf(">",markerIndex)+1-marker.length-1;
+ let start=source.lastIndexOf("<",markerIndex),end=source.indexOf(">",markerIndex)+1-marker.length-1;
+ if(editor.value!==currentSource){
+   let externalGroup=element;
+   while(externalGroup&&externalGroup!==svg&&!externalGroup.hasAttribute("data-editor-external-href"))externalGroup=externalGroup.parentElement;
+   if(externalGroup&&externalGroup!==svg){
+     const href=externalGroup.getAttribute("data-editor-external-href"),hrefIndex=editor.value.indexOf(href);
+     if(hrefIndex>=0){start=editor.value.lastIndexOf("<g",hrefIndex);end=editor.value.indexOf(">",hrefIndex)+1}
+   }else if(element.id){
+     const escapedId=element.id.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+     const match=new RegExp(`<${element.localName}\\b(?=[^>]*\\bid\\s*=\\s*["']${escapedId}["'])[^>]*>`).exec(editor.value);
+     if(match){start=match.index;end=start+match[0].length}
+   }
+ }
  if(start<0||end<=0)return;
  editor.setSelectionRange(start,end);
  const lineNumber=editor.value.slice(0,start).split("\n").length-1;
@@ -1528,7 +1682,7 @@ function restoreAnimatorHistory(direction){
  return true;
 }
 function findSvgId(id){
- return[...svg.querySelectorAll("[id]")].filter(element=>element.id===id);
+ return editorElements(svg,"[id]").filter(element=>element.id===id);
 }
 function animatorWrapperFor(element){
  const parent=element.parentElement;
@@ -1543,9 +1697,9 @@ function animatorWrapperFor(element){
 }
 function readAnimatorRig({saveBase=true}={}){
  if(!svg){animatorStatus("Load an SVG before reading its pivots.",true);return false}
- const pivotMarkers=[...svg.querySelectorAll("circle.pivot[connection]")];
+ const pivotMarkers=editorElements(svg,"circle.pivot[connection]");
  const centerPivots=pivotMarkers.filter(pivot=>pivot.getAttribute("connection").trim()==="center");
- const centerElements=[...svg.querySelectorAll(".pivot-center")];
+ const centerElements=editorElements(svg,".pivot-center");
  const pivots=pivotMarkers.filter(pivot=>pivot.getAttribute("connection").trim()!=="center");
  const byChild=new Map(),errors=[],jointPositions=[];
  const rootMatrix=svg.getCTM();
@@ -1645,7 +1799,7 @@ function readAnimatorRig({saveBase=true}={}){
    if(!wrapperCtm){resetAnimatorState(true);animatorStatus("Could not resolve the rig center transform.",true);return false}
    const previousCenter=animatorCenter?.element===centerElement&&animatorCenter.pivot===centerPivot?animatorCenter:null;
    if(!centerPoint){
-     const bounds=centerElement.getBBox(),elementCtm=centerElement.getCTM();
+     const bounds=editorBBox(centerElement),elementCtm=centerElement.getCTM();
      if(!elementCtm){resetAnimatorState(true);animatorStatus("Could not resolve the rig center position.",true);return false}
      centerPoint=transformPoint(multiplyMatrix(rootInverse,matrixFromSvg(elementCtm)),
        bounds.x+bounds.width/2,bounds.y+bounds.height/2);
@@ -1753,7 +1907,7 @@ function drawAnimatorRigOverlay(){
  group.setAttribute("data-editor-animator-overlay","");group.setAttribute("pointer-events","none");
  function center(element){
    try{
-     const bounds=element.getBBox(),matrix=multiplyMatrix(rootInverse,matrixFromSvg(element.getCTM()));
+     const bounds=editorBBox(element),matrix=multiplyMatrix(rootInverse,matrixFromSvg(element.getCTM()));
      return transformPoint(matrix,bounds.x+bounds.width/2,bounds.y+bounds.height/2);
    }catch(error){
      console.warn("Could not locate an Animator connection endpoint:",error);
@@ -2251,7 +2405,7 @@ function flushSessionSave(){
  const host=builderEnabled?$("bldCanvas"):animatorEnabled?$("animatorCanvas"):$("canvas");
  const session={
    version:1,
-   svg:svg?(animatorEnabled&&animatorBaseSvg?animatorBaseSvg:serializeSvg()):"",
+   svg:svg?(animatorEnabled&&animatorBaseSvg?animatorBaseSvg:serializeSvg(null,{preserveLinkedContent:true})):"",
    code:$("codeEditor").value,
    codeDirty,
    fileName:currentSaveName,
@@ -2364,7 +2518,7 @@ async function initializeSession(){
      host.scrollTop=Number.isFinite(viewport.scrollTop)?viewport.scrollTop:0;
      host.scrollLeft=Number.isFinite(viewport.scrollLeft)?viewport.scrollLeft:0;
      const selectedKeys=new Set(Array.isArray(session.selected)?session.selected:[]);
-     selected=[...svg.querySelectorAll("[data-editor-key]")].filter(element=>selectedKeys.has(element.getAttribute("data-editor-key")));
+     selected=editorElements(svg,"[data-editor-key]").filter(element=>selectedKeys.has(element.getAttribute("data-editor-key")));
      selected.forEach(element=>element.classList.add("editor-selected"));
      refreshSelectionOverlay();
      mode=["move","rotate","resize"].includes(session.mode)?session.mode:"move";
@@ -2527,7 +2681,7 @@ function setView(view){
    }
    updateViewLayout(codeEnabled && !(visualEnabled||builderEnabled||animatorEnabled));
    if(codeEnabled && !(visualEnabled||builderEnabled||animatorEnabled)) $("codeEditor")?.focus();
-   else if(codeEnabled&&builderEnabled&&selected.length)navigateCodeToElement(selected[0]);
+   else if(codeEnabled&&(builderEnabled||visualEnabled)&&selected.length)navigateCodeToElement(selected[0]);
    return;
  }
 }
@@ -2848,8 +3002,8 @@ function bldInsertShape(kind){
   buildTree();selected.forEach(element=>element.classList.add("editor-selected"));refreshSelectionOverlay();updateTreeSelection();
 }
 function builderPivotCenterExists(){
- return [...svg.querySelectorAll(".pivot[connection]")].some(pivot=>pivot.getAttribute("connection").trim()==="center")||
-   svg.querySelector(".pivot-center")!==null;
+ return editorElements(svg,".pivot[connection]").some(pivot=>pivot.getAttribute("connection").trim()==="center")||
+   editorElements(svg,".pivot-center").length>0;
 }
 function builderPivotSelectionError(){
  const parts=selected.filter(element=>element instanceof SVGElement&&element!==svg&&element.isConnected&&svg.contains(element));
@@ -2858,20 +3012,20 @@ function builderPivotSelectionError(){
  if(parts.length===1&&builderPivotCenterExists())return "This SVG already has a center pivot.";
  for(const part of parts.slice(0,2)){
    const id=part.getAttribute("id");
-   if(id&&[...svg.querySelectorAll("[id]")].filter(node=>node.getAttribute("id")===id).length>1)
+   if(id&&editorElements(svg,"[id]").filter(node=>node.getAttribute("id")===id).length>1)
      return `The selected part has a duplicate ID: "${id}".`;
  }
  return "";
 }
 function pivotElementId(element,index){
  const currentId=element.getAttribute("id");
- const sameIds=[...svg.querySelectorAll("[id]")].filter(node=>node.getAttribute("id")===currentId);
+ const sameIds=editorElements(svg,"[id]").filter(node=>node.getAttribute("id")===currentId);
  if(currentId&&sameIds.length>1)throw new Error(`The selected part has a duplicate ID: "${currentId}".`);
  if(currentId)return currentId;
  const label=(wrapperOf(element)?.dataset.label||element.localName||`part_${index+1}`)
    .toLowerCase().replace(/[^a-z0-9_-]+/g,"_").replace(/^([^a-z_])/, "_$1");
  const base=`${label||"part"}_pivoter`;
- const used=new Set([...svg.querySelectorAll("[id]")].map(node=>node.getAttribute("id")));
+ const used=new Set(editorElements(svg,"[id]").map(node=>node.getAttribute("id")));
  let id=base,suffix=2;
  while(used.has(id))id=`${base}_${suffix++}`;
  return id;
@@ -2879,7 +3033,7 @@ function pivotElementId(element,index){
 function builderPivotConnectionError(childId,parentId){
  if(childId===parentId)return `Element "${childId}" cannot be connected to itself.`;
  const parentByChild=new Map();
- for(const pivot of svg.querySelectorAll(".pivot[connection]")){
+ for(const pivot of editorElements(svg,".pivot[connection]")){
    const connection=pivot.getAttribute("connection").split("+").map(value=>value.trim());
    if(connection.length!==2||connection.some(value=>!value)||connection[0]==="center")continue;
    if(!parentByChild.has(connection[0]))parentByChild.set(connection[0],new Set());
@@ -2900,7 +3054,7 @@ function ensureBuilderPivotPositionAvailable(position){
  if(!rootMatrix)throw new Error("Cannot determine the SVG canvas coordinates.");
  const rootInverse=rootMatrix.inverse(),viewBox=viewBoxOf();
  const tolerance=Math.max(1,viewBox?.w||0,viewBox?.h||0)*1e-6;
- for(const pivot of svg.querySelectorAll("circle.pivot[connection]")){
+ for(const pivot of editorElements(svg,"circle.pivot[connection]")){
    const cx=pivot.hasAttribute("cx")?Number(pivot.getAttribute("cx")):0;
    const cy=pivot.hasAttribute("cy")?Number(pivot.getAttribute("cy")):0;
    const transform=pivot.getCTM();
@@ -2911,7 +3065,7 @@ function ensureBuilderPivotPositionAvailable(position){
  }
 }
 function boundsInSvg(element,rootInverse){
- const box=element.getBBox(),matrix=element.getScreenCTM();
+ const box=editorBBox(element),matrix=element.getScreenCTM();
  if(!matrix)throw new Error("Cannot determine the selected part's position.");
  const corners=[[box.x,box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]]
    .map(([x,y])=>{
@@ -3006,7 +3160,7 @@ async function pixelizeSvg(){
  if(!columns||!rows||columns>8192||rows>8192||columns*rows>2000000){
    status.textContent="Grid is too detailed to process. Increase the cell size.";return;
  }
- const originalCount=svg.querySelectorAll("[data-editor-wrapper]").length;
+ const originalCount=editorElements(svg,"[data-editor-wrapper]").length;
  button.disabled=true;status.textContent="Pixelizing SVG…";
  let objectUrl="";
  try{
@@ -3151,7 +3305,8 @@ async function simplifySvg(){
    const groupAnimationOf=child=>
      child.namespaceURI===NS&&["animate","animateTransform","animateMotion","set"].includes(child.localName)&&
      !child.hasAttribute("href")&&!child.hasAttributeNS("http://www.w3.org/1999/xlink","href");
-   const candidateGroups=[...svg.querySelectorAll("g")].filter(group=>
+   const candidateGroups=editorElements(svg,"g").filter(group=>
+     !group.querySelector("[data-editor-external-visual]")&&
      !group.hasAttribute("data-editor-wrapper")&&group.children.length>0&&
      [...group.children].some(child=>rectangleOf(child)?.localName==="rect")&&
      [...group.children].every(child=>groupAnimationOf(child)||rectangleOf(child)?.localName==="rect")
@@ -3193,7 +3348,7 @@ async function simplifySvg(){
    }
    if(rectangleCount>50000)throw new Error("This SVG has too many rectangles to simplify safely.");
 
-   for(const styleElement of svg.querySelectorAll("style")){
+   for(const styleElement of editorElements(svg,"style")){
      let rules;
      try{rules=styleElement.sheet?.cssRules}
      catch(error){throw new Error(`Simplify could not inspect embedded CSS: ${error.message}`)}

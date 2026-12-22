@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import sys
+from urllib.parse import unquote, urlsplit
 
 import webview
 
@@ -26,6 +27,7 @@ class EditorApi:
         self.image_conversion_strategy = "vectorized"
         self.round_transform_numbers = False
         self.round_transform_numbers_configured = False
+        self.svg_reference_sources = set()
         self.settings_file = self._settings_file()
         self._load_settings()
 
@@ -310,10 +312,14 @@ class EditorApi:
 
         selected = [Path(path) for path in paths]
         self._remember_directory(purpose, selected[0].parent)
+        self.svg_reference_sources.update(
+            path.resolve() for path in selected if path.suffix.lower() == ".svg"
+        )
         try:
             entries = [
                 {
                     "name": path.name,
+                    "path": str(path.resolve()),
                     "data": base64.b64encode(path.read_bytes()).decode("ascii"),
                 }
                 for path in selected
@@ -321,6 +327,36 @@ class EditorApi:
         except OSError as exc:
             return {"error": f"Could not read the selected file: {exc}"}
         return {"files": entries}
+
+    def read_svg_reference(self, source_path, href):
+        """Read a local SVG referenced by an opened SVG, confined to its directory."""
+        if not isinstance(source_path, str) or not isinstance(href, str):
+            return {"error": "Invalid SVG reference."}
+        try:
+            reference = urlsplit(href)
+        except ValueError as exc:
+            return {"error": f"Invalid SVG reference: {exc}"}
+        if reference.scheme or reference.netloc or reference.query or reference.fragment:
+            return {"error": "Only local SVG file references are supported."}
+        relative_path = Path(unquote(reference.path))
+        if relative_path.is_absolute() or not relative_path.name:
+            return {"error": "The SVG reference must be a relative file path."}
+        try:
+            base_file = Path(source_path).resolve(strict=True)
+            if base_file not in self.svg_reference_sources:
+                return {"error": "The SVG reference source was not opened by the file picker."}
+            base_directory = base_file.parent
+            target = (base_directory / relative_path).resolve(strict=True)
+            target.relative_to(base_directory)
+            if target.suffix.lower() != ".svg" or not target.is_file():
+                return {"error": "The referenced file is not an SVG."}
+            if target.stat().st_size > 10 * 1024 * 1024:
+                return {"error": "The referenced SVG exceeds the 10 MB limit."}
+            content = target.read_text(encoding="utf-8-sig")
+        except (OSError, ValueError) as exc:
+            return {"error": f"Could not read SVG reference {href!r}: {exc}"}
+        self.svg_reference_sources.add(target)
+        return {"content": content, "path": str(target)}
 
     def save_svg(self, content="", suggested_name=DEFAULT_NAME):
         """Save the SVG to the path selected in the native save dialog."""
