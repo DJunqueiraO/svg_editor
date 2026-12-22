@@ -24,6 +24,8 @@ class EditorApi:
         self.last_directories = {"load": None, "import": None, "save": None}
         self.continue_session = True
         self.image_conversion_strategy = "vectorized"
+        self.round_transform_numbers = False
+        self.round_transform_numbers_configured = False
         self.settings_file = self._settings_file()
         self._load_settings()
 
@@ -58,6 +60,9 @@ class EditorApi:
         strategy = settings.get("image_conversion_strategy")
         if isinstance(strategy, str) and strategy in {"vectorized", "pixelized"}:
             self.image_conversion_strategy = strategy
+        if isinstance(settings.get("round_transform_numbers"), bool):
+            self.round_transform_numbers = settings["round_transform_numbers"]
+            self.round_transform_numbers_configured = True
 
     def _save_settings(self):
         try:
@@ -68,6 +73,8 @@ class EditorApi:
             }
             settings["continue_session"] = self.continue_session
             settings["image_conversion_strategy"] = self.image_conversion_strategy
+            if self.round_transform_numbers_configured:
+                settings["round_transform_numbers"] = self.round_transform_numbers
             self.settings_file.write_text(
                 json.dumps(settings, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -107,6 +114,23 @@ class EditorApi:
         if not self._save_settings():
             return {"error": "Could not save the image conversion strategy."}
         return {"strategy": self.image_conversion_strategy}
+
+    def get_round_transform_numbers(self):
+        """Return the persisted SVG transform rounding preference."""
+        return {
+            "enabled": self.round_transform_numbers,
+            "configured": self.round_transform_numbers_configured,
+        }
+
+    def set_round_transform_numbers(self, enabled):
+        """Persist the SVG transform rounding preference."""
+        if not isinstance(enabled, bool):
+            return {"error": "The round numbers setting must be a boolean."}
+        self.round_transform_numbers = enabled
+        self.round_transform_numbers_configured = True
+        if not self._save_settings():
+            return {"error": "Could not save the round numbers setting."}
+        return self.get_round_transform_numbers()
 
     def get_session_state(self):
         """Return the saved editing session when session continuation is enabled."""

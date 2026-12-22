@@ -3,7 +3,7 @@ let svg=null, selected=[], mode="move", drag=null, marqueeDrag=null, treeSelecti
 let svgAnimationsStopped=false;
 let currentSaveName="edited_artwork.svg";
 let historyBytes=0,codeUndoBytes=0,codeRedoBytes=0;
-let roundTransformNumbers=false,roundTransformNumbersChangedByUser=false;
+let roundTransformNumbers=false,roundTransformNumbersChangedByUser=false,roundTransformNumbersPreferenceLoaded=false,roundTransformNumbersPersistenceQueue=Promise.resolve();
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
 const MAX_HISTORY_BYTES=32*1024*1024,MAX_TREE_ROWS=200,MAX_HIGHLIGHT_CHARS=250000,MAX_HIGHLIGHT_LINES=5000;
 function svgFilenameFor(fileName){
@@ -259,6 +259,35 @@ function persistImageConversionStrategy(strategy){
  imageStrategyPersistenceQueue=write.catch(()=>{});
  return write;
 }
+function persistRoundTransformNumbers(enabled){
+ const write=roundTransformNumbersPersistenceQueue.then(async()=>{
+   try{localStorage.setItem("roundTransformNumbers",String(enabled))}
+   catch(error){console.warn("Could not save the round numbers preference in local storage:",error)}
+   const api=window.pywebview?.api;
+   if(typeof api?.set_round_transform_numbers!=="function")return;
+   const result=await api.set_round_transform_numbers(enabled);
+   if(result?.error)throw new Error(result.error);
+ });
+ roundTransformNumbersPersistenceQueue=write.catch(()=>{});
+ return write;
+}
+async function syncRoundTransformNumbersWithDesktop(){
+ const api=window.pywebview?.api;
+ if(typeof api?.get_round_transform_numbers!=="function")return;
+ if(roundTransformNumbersChangedByUser){
+   await persistRoundTransformNumbers(roundTransformNumbers);
+   return;
+ }
+ const result=await api.get_round_transform_numbers();
+ if(result?.error)throw new Error(result.error);
+ if(typeof result?.enabled==="boolean"&&result.configured!==false){
+   roundTransformNumbers=result.enabled;
+   roundTransformNumbersPreferenceLoaded=true;
+   $("roundTransformNumbers").checked=roundTransformNumbers;
+   try{localStorage.setItem("roundTransformNumbers",String(roundTransformNumbers))}
+   catch(error){console.warn("Could not save the restored round numbers preference:",error)}
+ }
+}
 async function syncImageConversionStrategyWithDesktop(){
  const api=window.pywebview?.api;
  if(typeof api?.get_image_conversion_strategy!=="function")return;
@@ -275,9 +304,9 @@ async function syncImageConversionStrategyWithDesktop(){
  }
 }
 function handleDesktopApiReady(){
- syncImageConversionStrategyWithDesktop().catch(error=>{
-   console.warn("Could not synchronize image conversion settings:",error);
-   $("codeStatus").textContent=`Could not persist image conversion settings: ${error.message}`;
+ Promise.all([syncImageConversionStrategyWithDesktop(),syncRoundTransformNumbersWithDesktop()]).catch(error=>{
+   console.warn("Could not synchronize application settings:",error);
+   $("codeStatus").textContent=`Could not persist application settings: ${error.message}`;
  });
 }
 if(window.pywebview?.api)handleDesktopApiReady();
@@ -295,6 +324,11 @@ document.querySelectorAll('input[name="imageConversionStrategy"]').forEach(input
 $("roundTransformNumbers").addEventListener("change",event=>{
  roundTransformNumbersChangedByUser=true;
  roundTransformNumbers=event.target.checked;
+ roundTransformNumbersPreferenceLoaded=true;
+ persistRoundTransformNumbers(roundTransformNumbers).catch(error=>{
+   console.warn("Could not persist the round numbers preference:",error);
+   $("codeStatus").textContent=`Could not persist Round numbers setting: ${error.message}`;
+ });
  if(roundTransformNumbers&&svg){
    roundSvgTransformAttributes(svg);
    wrappers().forEach(wrapper=>{
@@ -1418,7 +1452,7 @@ function rotateMatrix(degrees){
  return matrix(cosine,sine,-sine,cosine,0,0);
 }
 function transformPoint(m,x,y){return{x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f}}
-function matrixAttribute(m){return`matrix(${[m.a,m.b,m.c,m.d,m.e,m.f].map(value=>Number(value.toFixed(9))).join(" ")})`}
+function matrixAttribute(m){return`matrix(${[m.a,m.b,m.c,m.d,m.e,m.f].map(value=>Number(value.toPrecision(17))).join(" ")})`}
 function normalizeAngle(angle){return((angle+180)%360+360)%360-180}
 function animatorStatus(message,error=false){
  const status=$("animatorStatus");status.textContent=message;status.classList.toggle("error",error);
@@ -2141,9 +2175,31 @@ async function initializeSession(){
    const saved=await readSavedSession();
    continueSession=saved.enabled!==false;
    session=continueSession?saved.session:null;
-   if(session&&typeof session.roundTransformNumbers==="boolean"&&!roundTransformNumbersChangedByUser){
-     roundTransformNumbers=session.roundTransformNumbers;
+   let localRoundPreference=null;
+   try{
+     const value=localStorage.getItem("roundTransformNumbers");
+     if(value==="true"||value==="false")localRoundPreference=value==="true";
+   }catch(error){console.warn("Could not read the round numbers preference:",error)}
+   let desktopRoundPreference=null;
+   const roundSettingsApi=window.pywebview?.api;
+   if(typeof roundSettingsApi?.get_round_transform_numbers==="function"){
+     const result=await roundSettingsApi.get_round_transform_numbers();
+     if(result?.error)throw new Error(result.error);
+     if(typeof result?.enabled==="boolean"&&result.configured!==false)desktopRoundPreference=result.enabled;
+   }
+   if(!roundTransformNumbersChangedByUser){
+     const savedRoundPreference=desktopRoundPreference??localRoundPreference??
+       (typeof session?.roundTransformNumbers==="boolean"?session.roundTransformNumbers:false);
+     roundTransformNumbers=savedRoundPreference;
+     roundTransformNumbersPreferenceLoaded=desktopRoundPreference!==null||localRoundPreference!==null;
      $("roundTransformNumbers").checked=roundTransformNumbers;
+     if(!roundTransformNumbersPreferenceLoaded){
+       roundTransformNumbersPreferenceLoaded=true;
+       persistRoundTransformNumbers(roundTransformNumbers).catch(error=>{
+         console.warn("Could not persist the restored round numbers preference:",error);
+         $("codeStatus").textContent=`Could not persist Round numbers setting: ${error.message}`;
+       });
+     }
    }
    let localStrategy=null;
    try{
@@ -2761,6 +2817,21 @@ function pivotPositionForParts(parts){
  const epsilon=scale*1e-7;
  if(left>right+epsilon||top>bottom+epsilon)
    throw new Error("The first two selected parts do not touch or overlap.");
+ if(right-left>epsilon&&bottom-top>epsilon){
+   const center={x:(left+right)/2,y:(top+bottom)/2};
+   const sideCenters=[
+     {x:first.left,y:(first.top+first.bottom)/2},
+     {x:first.right,y:(first.top+first.bottom)/2},
+     {x:(first.left+first.right)/2,y:first.top},
+     {x:(first.left+first.right)/2,y:first.bottom},
+     {x:second.left,y:(second.top+second.bottom)/2},
+     {x:second.right,y:(second.top+second.bottom)/2},
+     {x:(second.left+second.right)/2,y:second.top},
+     {x:(second.left+second.right)/2,y:second.bottom}
+   ];
+   sideCenters.sort((a,b)=>Math.hypot(a.x-center.x,a.y-center.y)-Math.hypot(b.x-center.x,b.y-center.y));
+   return sideCenters[0];
+ }
  return{x:(left+right)/2,y:(top+bottom)/2};
 }
 function placeBuilderPivot(){
