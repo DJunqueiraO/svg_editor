@@ -222,7 +222,7 @@ function loadSvg(source,{preserveViewport=false,parsedDocument=null}={}){
  applyZoom();
  viewBoxEnsure();refreshViewBoxOverlay();syncDimInputs(true);
  buildTree();$("export").disabled=false;$("import").disabled=false;history=[];historyBytes=0;historyIndex=-1;saveHistory();
- $("pixelizeButton").disabled=false;$("simplifyButton").disabled=false;
+ $("pixelizeButton").disabled=false;$("simplifyButton").disabled=false;$("rectifyButton").disabled=false;
  if(codeEnabled&&!codeDirty)syncCodeFromVisual();
  if(builderEnabled){
    const bc=$("bldCanvas"); if(bc){ $("canvas").replaceChildren(); bc.replaceChildren(svg); refreshViewBoxOverlay(); }
@@ -2960,6 +2960,7 @@ function syncBuilderFromSvg(){
   if(svg.parentElement !== bc){ $("canvas")?.replaceChildren(); bc.replaceChildren(svg); }
   $("pixelizeButton").disabled=false;
   $("simplifyButton").disabled=false;
+  $("rectifyButton").disabled=false;
   const st=$("bldStatus"); if(st) st.textContent="Builder: SVG loaded.";
 }
 function getVBCenter(){
@@ -3144,27 +3145,27 @@ function placeBuilderPivot(){
  }
 }
 
-async function pixelizeSvg(){
- const button=$("pixelizeButton"),status=$("bldStatus");
- if(!svg){status.textContent="Load an SVG before using Pixelize.";return}
- const grid=Number($("pixelizeGridSize").value),vb=viewBoxOf();
- const colorIntensity=Number($("pixelizeColorTolerance").value);
+async function pixelizeSvg({buttonId="pixelizeButton",grid:fixedGrid=null,colorIntensity:fixedColorIntensity=null,operation="Pixelize",outputId="pixelized"}={}){
+ const button=$(buttonId),status=$("bldStatus");
+ if(!svg){status.textContent=`Load an SVG before using ${operation}.`;return}
+ const grid=fixedGrid??Number($("pixelizeGridSize").value),vb=viewBoxOf();
+ const colorIntensity=fixedColorIntensity??Number($("pixelizeColorTolerance").value);
  if(!Number.isFinite(grid)||grid<0.1||grid>1024){
    status.textContent="Grid cell size must be between 0.1 and 1024 SVG units.";return;
  }
  if(!Number.isFinite(colorIntensity)||colorIntensity<0||colorIntensity>100){
    status.textContent="Color merge intensity must be between 0 and 100.";return;
  }
- if(!vb){status.textContent="Pixelize requires a valid SVG viewBox.";return}
+ if(!vb){status.textContent=`${operation} requires a valid SVG viewBox.`;return}
  const columns=Math.ceil(vb.w/grid),rows=Math.ceil(vb.h/grid);
  if(!columns||!rows||columns>8192||rows>8192||columns*rows>2000000){
    status.textContent="Grid is too detailed to process. Increase the cell size.";return;
  }
  const originalCount=editorElements(svg,"[data-editor-wrapper]").length;
- button.disabled=true;status.textContent="Pixelizing SVG…";
+ button.disabled=true;status.textContent=`${operation==="Rectify"?"Rectifying":"Pixelizing"} SVG…`;
  let objectUrl="";
  try{
-   const renderDocument=new DOMParser().parseFromString(serializeSvg(),"image/svg+xml");
+   const renderDocument=new DOMParser().parseFromString(serializeSvg(null,{preserveLinkedContent:true}),"image/svg+xml");
    renderDocument.documentElement.setAttribute("width",String(vb.w));
    renderDocument.documentElement.setAttribute("height",String(vb.h));
    const blob=new Blob([new XMLSerializer().serializeToString(renderDocument.documentElement)],{type:"image/svg+xml;charset=utf-8"});
@@ -3254,7 +3255,7 @@ async function pixelizeSvg(){
    }
    active.forEach(rectangle=>rectangles.push(rectangle));
    const outputGroup=document.createElementNS(NS,"g");
-   outputGroup.setAttribute("id","pixelized");
+   outputGroup.setAttribute("id",outputId);
    rectangles.forEach(rectangle=>{
      const element=document.createElementNS(NS,"rect");
      element.setAttribute("x",String(round2(rectangle.x)));
@@ -3269,15 +3270,20 @@ async function pixelizeSvg(){
    svg.replaceChildren(...preserved,outputGroup);
    selected=[];treeSelectionAnchor=null;prepareDrawableElements(svg);buildTree();refreshViewBoxOverlay();saveHistory();
    const reduction=originalCount?Math.round((1-rectangles.length/originalCount)*100):0;
-   status.textContent=`Pixelized: ${originalCount} elements to ${rectangles.length} rectangles (${reduction}% fewer; color merge ${colorIntensity}%).`;
+   const pastTense=operation==="Rectify"?"Rectified":"Pixelized";
+   const colorNote=operation==="Rectify"?"exact colors":`color merge ${colorIntensity}%`;
+   status.textContent=`${pastTense}: ${originalCount} elements to ${rectangles.length} rectangles (${reduction}% fewer; ${colorNote}).`;
  }catch(error){
-   status.textContent=`Pixelize failed: ${error.message}`;
+   status.textContent=`${operation} failed: ${error.message}`;
  }finally{
    if(objectUrl)URL.revokeObjectURL(objectUrl);
    button.disabled=!svg;
  }
 }
 $("pixelizeButton").addEventListener("click",pixelizeSvg);
+$("rectifyButton").addEventListener("click",()=>pixelizeSvg({
+ buttonId:"rectifyButton",grid:1,colorIntensity:0,operation:"Rectify",outputId:"rectified"
+}));
 $("pixelizeColorTolerance").addEventListener("input",event=>{
  $("pixelizeColorToleranceOut").textContent=event.target.value;
 });

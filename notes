@@ -1,2 +1,108 @@
-Feature Pivoter:
--
+quando adiciono "href="./female/thigh.svg"" em "<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+
+  <g id="body" transform="translate(25,6)">
+
+    <g id="left_arm" transform="translate(1,11)">
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_shoulder" transform="translate(0,0)">
+        <rect x="0" y="0" width="5" height="4" fill="yellow"/>
+        <circle cx="5" cy="0" r=".5" fill="white" class="pivot" connection="left_shoulder+torso"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_biceps" transform="translate(0,4)">
+        <rect x="0" y="0" width="5" height="5" fill="blue"/>
+        <circle cx="2.5" cy="0" r=".5" fill="white" class="pivot" connection="left_biceps+left_shoulder"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_forearm" transform="translate(0,9)">
+        <rect x="0" y="0" width="4" height="3" fill="pink"/>
+        <circle cx="2" cy="0" r=".5" fill="white" class="pivot" connection="left_forearm+left_biceps"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_hand" transform="translate(0,12)">
+        <rect x="0" y="0" width="4" height="4" fill="magenta"/>
+        <circle cx="2" cy="0" r=".5" fill="white" class="pivot" connection="left_hand+left_forearm"/>
+      </g></g>
+    </g>
+
+    <g id="left_leg" transform="translate(2,25)">
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_thigh" transform="translate(0,0)">
+        <rect x="0" y="0" width="7" height="10" fill="yellow"/>
+        <circle cx="3.5" cy="0" r=".5" fill="white" class="pivot" connection="left_thigh+pelvis"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_shin" transform="translate(1,10)">
+        <rect x="0" y="0" width="5" height="6" fill="pink"/>
+        <circle cx="2.5" cy="0" r=".5" fill="white" class="pivot" connection="left_shin+left_thigh"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="left_foot" transform="translate(0,16)">
+        <rect x="0" y="0" width="6" height="2" fill="magenta"/>
+        <circle cx="3" cy="0" r=".5" fill="white" class="pivot" connection="left_foot+left_shin"/>
+      </g></g>
+    </g>
+
+    <g transform="matrix(1 0 0 1 0 0)">
+      <g id="head" transform="translate(3,0)" href="./female/head.svg">
+      
+      <rect x="0" y="0" width="9" height="10" fill="red"/>
+    </g></g>
+
+    <g transform="matrix(1 0 0 1 0 0)"><g id="neck" transform="translate(5,10)" href="./female/neck.svg">
+      <rect x="0" y="0" width="5" height="1" fill="cyan"/>
+      <circle cx="2.5" cy="0" r=".5" fill="white" class="pivot" connection="head+neck"/>
+    </g></g>
+
+    <g id="torso" transform="translate(0,11)">
+      <g id="torax" transform="translate(2,0)" href="./female/torax.svg">
+        <rect x="0" y="0" width="9" height="9" fill="green"/>
+      </g>
+
+      <g transform="matrix(1 0 0 1 0 0)"><g id="breasts" transform="translate(0,2)" href="./female/breasts.svg">
+        <rect x="0" y="0" width="11" height="6" fill="cyan"/>
+        <circle cx="5.5" cy="0" r=".5" fill="white" class="pivot" connection="breasts+torax"/>
+      </g></g>
+
+      <g transform="matrix(1 0 0 1 0 0)"><g id="pelvis" transform="translate(3,13)" href="./female/pelvis.svg">
+        <rect x="0" y="0" width="9" height="4" fill="purple"/>
+        <circle cx="4" cy="1" r=".5" fill="white" class="pivot" connection="pelvis+belly"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="belly" transform="translate(3,9)" href="./female/belly.svg">
+        <rect x="0" y="0" width="8" height="5" fill="orange"/>
+        <circle cx="4" cy="0" r=".5" fill="white" class="pivot" connection="belly+torax"/>
+      </g></g>
+      <circle cx="7.5" cy="0" r=".5" fill="white" class="pivot" connection="neck+torso"/>
+      <circle cx="5.5" cy="4.5" r=".5" fill="black" class="pivot" connection="center"/>
+    </g>
+
+    <g id="right_leg" transform="translate(6,25)" href="./female/thigh.svg">
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_thigh" transform="translate(0,0)">
+        <rect x="0" y="0" width="7" height="10" fill="yellow"/>
+        <circle cx="3.5" cy="0" r=".5" fill="white" class="pivot" connection="right_thigh+pelvis"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_shin" transform="translate(1,10)">
+        <rect x="0" y="0" width="5" height="6" fill="pink"/>
+        <circle cx="2.5" cy="0" r=".5" fill="white" class="pivot" connection="right_shin+right_thigh"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_foot" transform="translate(0,16)">
+        <rect x="0" y="0" width="6" height="2" fill="magenta"/>
+        <circle cx="3" cy="0" r=".5" fill="white" class="pivot" connection="right_foot+right_shin"/>
+      </g></g>
+    </g>
+
+    <g id="right_arm" transform="translate(10,11)">
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_shoulder" transform="translate(0,0)">
+        <rect x="0" y="0" width="5" height="4" fill="yellow"/>
+        <circle cx="0" cy="0" r=".5" fill="white" class="pivot" connection="right_shoulder+torso"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_biceps" transform="translate(0,4)">
+        <rect x="0" y="0" width="5" height="5" fill="blue"/>
+        <circle cx="2.5" cy="0" r=".5" fill="white" class="pivot" connection="right_biceps+right_shoulder"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_forearm" transform="translate(1,9)">
+        <rect x="0" y="0" width="4" height="3" fill="pink"/>
+        <circle cx="2" cy="0" r=".5" fill="white" class="pivot" connection="right_forearm+right_biceps"/>
+      </g></g>
+      <g transform="matrix(1 0 0 1 0 0)"><g id="right_hand" transform="translate(1,12)">
+        <rect x="0" y="0" width="4" height="4" fill="magenta"/>
+        <circle cx="2" cy="0" r=".5" fill="white" class="pivot" connection="right_hand+right_forearm"/>
+      </g></g>
+    </g>
+
+  </g>
+</svg>" a canela e o pe somem, mas quando tiro não somem, o import da aparencia não deveria interferir no funcionamento do codigo, ajuste o erro
