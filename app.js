@@ -872,18 +872,68 @@ function nativeFileFromEntry(entry){
  file.sourcePath=entry.path||"";
  return file;
 }
-async function inlineSvgGroupReferences(source,sourcePath){
+async function inlineSvgGroupReferences(source,sourcePath,ancestry=null,depth=0){
  const parsed=new DOMParser().parseFromString(source,"image/svg+xml");
  if(parsed.documentElement?.localName==="parsererror"||parsed.documentElement?.localName!=="svg"){
    throw new Error("The file is not a valid SVG.");
  }
- const api=window.pywebview?.api,root=parsed.documentElement,visited=new Set(sourcePath?[sourcePath]:[]);
+ if(depth>32)throw new Error("SVG references exceed the 32-file nesting limit.");
+ const api=window.pywebview?.api,root=parsed.documentElement,visited=ancestry||new Set(sourcePath?[sourcePath]:[]);
  let changed=false;
+ for(const styles of [...root.querySelectorAll("styles,style")]){
+   const originalTag=styles.localName;
+   let stylesheet=styles;
+   if(originalTag==="styles"){
+     stylesheet=parsed.createElementNS(NS,"style");
+     [...styles.attributes].forEach(attribute=>stylesheet.setAttributeNS(attribute.namespaceURI,attribute.name,attribute.value));
+     while(styles.firstChild)stylesheet.appendChild(styles.firstChild);
+     styles.replaceWith(stylesheet);
+   }
+   const originalCss=stylesheet.textContent;
+   const replacements=[];
+   const rules=/([^{}]+)\{([^{}]*)\}/g;
+   let rule;
+   while((rule=rules.exec(originalCss))){
+     const ids=rule[1].split(",").map(selector=>/^\s*#([A-Za-z_][\w.-]*)\s*$/.exec(selector)?.[1]).filter(Boolean);
+     const groups=ids.flatMap(id=>[...root.querySelectorAll("g[id]")].filter(group=>group.id===id));
+     if(!groups.length)continue;
+     const declarations=/(\bbackground-image\s*:\s*)([^;}]*)(;?)/gi;
+     let declaration;
+     while((declaration=declarations.exec(rule[2]))){
+       const urls=/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
+       let url;
+       while((url=urls.exec(declaration[2]))){
+         const href=(url[1]??url[2]??url[3]??"").trim();
+         if(!href||/^(?:#|\/\/|[a-z][a-z\d+.-]*:)/i.test(href)||!/\.svg$/i.test(href.split(/[?#]/,1)[0]))continue;
+         const targets=groups.filter(group=>!group.hasAttribute("href")&&!group.hasAttributeNS("http://www.w3.org/1999/xlink","href"));
+         if(!targets.length)continue;
+         targets.forEach(group=>{
+           group.setAttribute("href",href);
+           group.setAttribute("data-editor-background-image-href","");
+         });
+         replacements.push({
+           start:rule.index+rule[1].length+declaration.index+declaration[1].length+url.index,
+           end:rule.index+rule[1].length+declaration.index+declaration[1].length+urls.lastIndex,
+           value:"none"
+         });
+         changed=true;
+       }
+     }
+   }
+   if(replacements.length){
+     let css=originalCss;
+     for(const replacement of replacements.reverse()){
+       css=css.slice(0,replacement.start)+replacement.value+css.slice(replacement.end);
+     }
+     stylesheet.setAttribute("data-editor-original-css",originalCss);
+     stylesheet.textContent=css;
+   }
+ }
  async function inlineReferences(svgRoot,currentPath,ancestry,depth=0){
    if(depth>32)throw new Error("SVG references exceed the 32-file nesting limit.");
    for(const group of [...svgRoot.querySelectorAll("g")]){
      if(!group.isConnected)continue;
-     if(group.parentElement?.closest?.("[data-editor-external-href]"))continue;
+     if(group.parentElement?.closest?.("[data-editor-external-visual]"))continue;
      const href=(group.getAttribute("href")||group.getAttributeNS("http://www.w3.org/1999/xlink","href")||"").trim();
      if(!href||href.startsWith("#"))continue;
      changed=true;
@@ -902,9 +952,10 @@ async function inlineSvgGroupReferences(source,sourcePath){
        throw new Error(`The referenced file "${href}" is not a valid SVG.`);
      }
      const nextAncestry=new Set(ancestry);nextAncestry.add(result.path);
-     await inlineReferences(referenced.documentElement,result.path,nextAncestry,depth+1);
+     const nested=await inlineSvgGroupReferences(result.content,result.path,nextAncestry,depth+1);
+     const expanded=new DOMParser().parseFromString(nested.source,"image/svg+xml");
      const viewBox=(referenced.documentElement.getAttribute("viewBox")||"").trim().split(/[\s,]+/).map(Number);
-     let content=[...referenced.documentElement.childNodes];
+     let content=[...expanded.documentElement.childNodes];
      const topLevelElements=content.filter(node=>node.nodeType===1);
      const matchingRoot=topLevelElements.length===1&&topLevelElements[0].localName==="g"&&
        topLevelElements[0].getAttribute("id")===group.getAttribute("id");
@@ -946,8 +997,9 @@ async function inlineSvgGroupReferences(source,sourcePath){
 }
 function showOriginalCodeSource(source){
  const editor=$("codeEditor");
+ source=source.replace(/<styles(?=[\s/>])/g,"<style").replace(/<\/styles\s*>/gi,"</style>");
  editor.value=source;codeDirty=false;resetCodeHistory(source);
- $("codeStatus").textContent="SVG source preserved; linked groups are expanded visually.";
+ $("codeStatus").textContent="SVG source preserved; local CSS SVGs are shown in the preview.";
  $("codeError").textContent="";scheduleCodeHighlight();
 }
 async function openSelectedFiles(importOnly){
@@ -1302,7 +1354,10 @@ function restoreExternalSvgReferences(root){
      group.replaceChildren(...[...source.documentElement.childNodes].map(node=>document.importNode(node,true)));
    }else group.querySelectorAll("[data-editor-external-visual]").forEach(visual=>visual.remove());
    const href=group.getAttribute("data-editor-external-href");
-   if(group.getAttribute("data-editor-external-href-attribute")==="xlink:href"){
+   if(group.hasAttribute("data-editor-background-image-href")){
+     group.removeAttribute("href");
+     group.removeAttributeNS("http://www.w3.org/1999/xlink","href");
+   }else if(group.getAttribute("data-editor-external-href-attribute")==="xlink:href"){
      group.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",href);
    }else group.setAttribute("href",href);
    if(group.getAttribute("data-editor-external-had-style")==="true"){
@@ -1313,6 +1368,13 @@ function restoreExternalSvgReferences(root){
    group.removeAttribute("data-editor-external-had-style");
    group.removeAttribute("data-editor-external-style");
    group.removeAttribute("data-editor-external-content");
+   group.removeAttribute("data-editor-background-image-href");
+ });
+}
+function restoreEditorStyles(root){
+ [...root.querySelectorAll("style[data-editor-original-css]")].forEach(styles=>{
+   styles.textContent=styles.getAttribute("data-editor-original-css");
+   styles.removeAttribute("data-editor-original-css");
  });
 }
 function serializeSvg(codeTarget=null,{preserveLinkedContent=false}={}){
@@ -1328,7 +1390,10 @@ function serializeSvg(codeTarget=null,{preserveLinkedContent=false}={}){
    }
    target.setAttribute("data-editor-code-target","selected");
  }
- if(!preserveLinkedContent)restoreExternalSvgReferences(clone);
+ if(!preserveLinkedContent){
+   restoreEditorStyles(clone);
+   restoreExternalSvgReferences(clone);
+ }
  clone.removeAttribute("data-editor-stop-animations");
  clone.querySelectorAll("[data-editor-overlay],[data-editor-selection-overlay],[data-editor-animator-overlay]").forEach(n=>n.remove());
  clone.querySelectorAll("[data-editor-wrapper]").forEach(w=>{
