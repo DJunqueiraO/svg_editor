@@ -3407,7 +3407,6 @@ async function simplifySvg(){
  button.disabled=true;status.textContent="Simplifying SVG…";
  await new Promise(resolve=>setTimeout(resolve,0));
  try{
-   if(svg.getAttribute("shape-rendering")!=="crispEdges")throw new Error("Simplify requires crisp-edged pixel artwork.");
    const allowedWrapperAttributes=new Set(["data-editor-wrapper","data-editor-key","data-tx","data-ty","data-angle","data-sx","data-sy","data-base-transform","data-label","class"]);
    const rectangleOf=child=>{
      if(child.localName==="rect")return child;
