@@ -965,7 +965,12 @@ async function inlineSvgGroupReferences(source,sourcePath,ancestry=null,depth=0)
      const matchingRoot=topLevelElements.length===1&&topLevelElements[0].localName==="g"&&
        topLevelElements[0].getAttribute("id")===group.getAttribute("id");
      if(matchingRoot){
-       const sourceGroup=topLevelElements[0],attributes=[...sourceGroup.attributes].filter(attribute=>attribute.name!=="id");
+       const sourceGroup=topLevelElements[0];
+       const duplicateBackgroundTransform=group.hasAttribute("data-editor-background-image-href")&&
+         sourceGroup.hasAttribute("transform")&&
+         sourceGroup.getAttribute("transform").trim()===(group.getAttribute("transform")||"").trim();
+       const attributes=[...sourceGroup.attributes].filter(attribute=>
+         attribute.name!=="id"&&!(duplicateBackgroundTransform&&attribute.name==="transform"));
        content=[...sourceGroup.childNodes];
        if(attributes.length){
          const wrapper=parsed.createElementNS(NS,"g");
