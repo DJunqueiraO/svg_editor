@@ -99,9 +99,10 @@ When both panels are open, valid code edits automatically update the visual prev
 - `Ctrl+C` / `Ctrl+V`: copy / paste selection.
 - `Ctrl+Z` / `Ctrl+Y`: undo / redo.
 - `Ctrl+A`: select all parts; `Esc`: clear the selection.
+- `Delete` / `Backspace`: delete selected parts when the visual canvas has focus.
 - `Ctrl+S`: save the SVG (opens a save dialog when the browser supports it).
 
-Editing shortcuts are disabled when a text field or the Code editor has focus.
+Editing shortcuts are disabled when a text field or the Code editor has focus. Clicking the canvas transfers focus back to the visual editor, so delete keys act on the selection rather than the SVG source.
 
 ## Visual / Code synchronization and code editor shortcuts
 

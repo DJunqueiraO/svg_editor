@@ -1040,6 +1040,7 @@ function vectorInUnrotatedAxes(point,center,angle){
 }
 function startElementDrag(e,host){
  if(!svg||!host.contains(e.target)||e.button!==0)return;
+ host.focus({preventScroll:true});
  const precise=e.ctrlKey||e.metaKey;
  const el=precise?preciseSelectionElement(e.target):preferredSelectionElement(e.target);
  if(!el){
@@ -1351,7 +1352,7 @@ document.addEventListener("keydown",e=>{
  else if(mod&&key==="y"){e.preventDefault();animatorEnabled?restoreAnimatorHistory("redo"):redo()}
  else if(mod&&key==="z"){e.preventDefault();animatorEnabled?restoreAnimatorHistory(e.shiftKey?"redo":"undo"):e.shiftKey?redo():undo()}
  else if(mod&&key==="a"){e.preventDefault();setSelection(editorElements(svg,"[data-editor-key]"),{flash:false})}
- else if((e.key==="Delete"||e.key==="Del")&&deleteSelection())e.preventDefault();
+ else if((e.key==="Delete"||e.key==="Del"||e.key==="Backspace")&&deleteSelection())e.preventDefault();
  else if(e.key==="Escape"){treeSelectionAnchor=null;setSelection([])}
 });
 function restoreExternalSvgReferences(root){
@@ -3045,7 +3046,9 @@ document.addEventListener("keydown",e=>{
  if(["input","textarea","select"].includes(tag)||target?.isContentEditable)return;
  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
  if(mod&&key==="s"){e.preventDefault();exportSvg();return;}
- if(e.key==="Delete"||e.key==="Del"){if(deleteSelection())e.preventDefault();return;}
+ if(e.key==="Delete"||e.key==="Del"||e.key==="Backspace"){
+   deleteSelection();e.preventDefault();return;
+ }
  if(animatorEnabled){
    if(!mod&&!e.altKey&&!e.shiftKey&&key==="r"){setAnimatorTool("rotate");e.preventDefault();return;}
    if(!mod&&!e.altKey&&!e.shiftKey&&key==="e"){setAnimatorTool("resize");e.preventDefault();return;}
