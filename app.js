@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 let svg=null, selected=[], mode="move", drag=null, marqueeDrag=null, treeSelectionAnchor=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
 let svgAnimationsStopped=false;
 let currentSaveName="edited_artwork.svg";
+let currentSvgSourcePath="";
 let historyBytes=0,codeUndoBytes=0,codeRedoBytes=0;
 let roundTransformNumbers=false,roundTransformNumbersChangedByUser=false,roundTransformNumbersPreferenceLoaded=false,roundTransformNumbersPersistenceQueue=Promise.resolve();
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
@@ -808,7 +809,7 @@ async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
  try{
    if(importOnly){
      if(!svg){alert("Load an SVG before importing.");return}
-     if(codeEnabled&&codeDirty&&!applyCode())return;
+     if(codeEnabled&&codeDirty&&!(await applyCode()))return;
      let imported=0;const failures=[];
      for(const file of files){
        try{
@@ -826,6 +827,7 @@ async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
    if(extension==="svg"||f.type==="image/svg+xml"){
      const originalSource=await f.text(),result=await inlineSvgGroupReferences(originalSource,f.sourcePath||"");
      if(loadSvg(result.source)){
+       currentSvgSourcePath=f.sourcePath||"";
        currentSaveName=svgFilenameFor(f.name);
        if(result.changed)showOriginalCodeSource(originalSource);
      }
@@ -851,7 +853,10 @@ async function handleSelectedFile(e,importOnly,imageMode="vectorized"){
    if(!imageData)throw new Error("Could not read the selected image data.");
    const result=await window.pywebview.api.vectorize_image(imageData,f.name,imageMode);
    if(!result?.svg)throw new Error(result?.error||"The converter did not return an SVG.");
-   if(loadSvg(result.svg))currentSaveName=svgFilenameFor(f.name);
+   if(loadSvg(result.svg)){
+     currentSvgSourcePath="";
+     currentSaveName=svgFilenameFor(f.name);
+   }
    if(codeEnabled&&!codeDirty)syncCodeFromVisual();
    $("codeStatus").textContent=imageMode==="pixelized"?"Image converted to pixel-aligned SVG.":"Image converted to vector SVG.";
  }catch(error){
@@ -2278,6 +2283,7 @@ async function loadAnimatorProject(file){
    if(parsed.documentElement?.localName!=="svg"||parsed.documentElement.namespaceURI!==NS)throw new Error("The project source is not a valid SVG.");
    if(!loadSvg(project.sourceSvg,{parsedDocument:parsed}))return;
    currentSaveName=typeof project.filename==="string"?project.filename:"edited_artwork.svg";
+   currentSvgSourcePath=file.sourcePath||"";
    if(!animatorEnabled)setView("animator");
    if(!readAnimatorRig())return;
    if(animatorCenter&&project.centerOffset){
@@ -2491,6 +2497,7 @@ function flushSessionSave(){
    code:$("codeEditor").value,
    codeDirty,
    fileName:currentSaveName,
+   svgSourcePath:currentSvgSourcePath,
    view:{visualEnabled,codeEnabled,builderEnabled,animatorEnabled},
    viewport:{zoom,panX,scrollTop:host.scrollTop,scrollLeft:host.scrollLeft},
    selected:selected.map(element=>element.getAttribute("data-editor-key")).filter(Boolean),
@@ -2588,6 +2595,7 @@ async function initializeSession(){
      if(!visualEnabled&&!codeEnabled&&!builderEnabled&&!animatorEnabled)visualEnabled=true;
      svgAnimationsStopped=session.animationsStopped===true;
      currentSaveName=typeof session.fileName==="string"?session.fileName:"edited_artwork.svg";
+     currentSvgSourcePath=typeof session.svgSourcePath==="string"?session.svgSourcePath:"";
      loadSvg(session.svg,{parsedDocument});
      if(typeof session.code==="string")$("codeEditor").value=session.code;
      codeDirty=session.codeDirty===true;
@@ -2709,7 +2717,7 @@ function syncCodeFromVisual(){
  $("codeStatus").textContent="SVG code synchronized with the visual editor.";$("codeError").textContent="";codeDirty=false;
  scheduleCodeHighlight();
 }
-function setView(view){
+async function setView(view){
  if(view==="visual"){
    const enabling=!visualEnabled;
    if(!enabling){
@@ -2755,7 +2763,7 @@ function setView(view){
    const enabling=!codeEnabled;
    if(!enabling){
      if(!visualEnabled && !builderEnabled&&!animatorEnabled) return;
-     if((visualEnabled||builderEnabled||animatorEnabled)&&codeDirty&&!applyCode())return;
+     if((visualEnabled||builderEnabled||animatorEnabled)&&codeDirty&&!(await applyCode()))return;
      codeEnabled=false;
    } else {
      codeEnabled=true;
@@ -2767,7 +2775,7 @@ function setView(view){
    return;
  }
 }
-function applyCode(){
+async function applyCode(){
  const source=$("codeEditor").value;
  if(!source.trim()){ $("codeError").textContent="Paste or type an SVG document before applying it.";return false; }
  const doc=new DOMParser().parseFromString(source,"image/svg+xml");
@@ -2776,7 +2784,16 @@ function applyCode(){
    $("codeError").textContent="Invalid SVG: "+(err?.textContent?.replace(/\s+/g," ").slice(0,260)||"the document must have an <svg> root element.");
    return false;
  }
- $("codeError").textContent="";loadSvg(source,{parsedDocument:doc});$("codeStatus").textContent="Code applied to the visual editor.";codeDirty=false;resetCodeHistory(source);return true;
+ try{
+   const previewSource=currentSvgSourcePath?(await inlineSvgGroupReferences(source,currentSvgSourcePath)).source:source;
+   if($("codeEditor").value!==source)return false;
+   $("codeError").textContent="";
+   if(!loadSvg(previewSource))return false;
+   $("codeStatus").textContent="Code applied to the visual editor.";codeDirty=false;resetCodeHistory(source);return true;
+ }catch(error){
+   $("codeError").textContent=`Could not resolve linked SVG backgrounds: ${error.message}`;
+   return false;
+ }
 }
 $("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
 const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
@@ -2800,15 +2817,21 @@ $("codeEditor").addEventListener("input",()=>{
    return;
  }
  if((visualEnabled||builderEnabled||animatorEnabled)&&codeEnabled){
-   previewTimer=setTimeout(()=>{
+   previewTimer=setTimeout(async()=>{
      const source=$("codeEditor").value,doc=new DOMParser().parseFromString(source,"image/svg+xml"),err=doc.documentElement?.localName==="parsererror"?doc.documentElement:null;
      if(err||doc.documentElement?.localName!=="svg"){$("codeStatus").textContent="Preview waiting for valid SVG";return;}
      const editor=$("codeEditor"),hadFocus=document.activeElement===editor;
-     const start=editor.selectionStart,end=editor.selectionEnd,scroll=editor.scrollTop;
-     loadSvg(source,{preserveViewport:true,parsedDocument:doc});codeDirty=false;lastCodeSnapshot=source;
-     $("codeStatus").textContent="Preview updated automatically";$("codeError").textContent="";
-     if(hadFocus)editor.focus();
-     editor.setSelectionRange(start,end);editor.scrollTop=scroll;
+     try{
+       const previewSource=currentSvgSourcePath?(await inlineSvgGroupReferences(source,currentSvgSourcePath)).source:source;
+       if(editor.value!==source)return;
+       const start=editor.selectionStart,end=editor.selectionEnd,scroll=editor.scrollTop;
+       loadSvg(previewSource,{preserveViewport:true});codeDirty=false;lastCodeSnapshot=source;
+       $("codeStatus").textContent="Preview updated automatically";$("codeError").textContent="";
+       if(hadFocus)editor.focus();
+       editor.setSelectionRange(start,end);editor.scrollTop=scroll;
+     }catch(error){
+       if(editor.value===source)$("codeStatus").textContent=`Preview could not resolve linked SVG backgrounds: ${error.message}`;
+     }
    },400);
  }
 });
