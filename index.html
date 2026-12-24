@@ -10,16 +10,19 @@
     <button id="codeTab" class="tab" type="button" aria-pressed="false">Code</button>
     <button id="builderTab" class="tab" type="button" aria-pressed="false">Builder</button>
     <button id="animatorTab" class="tab" type="button" aria-pressed="false">Animator</button>
+    <button id="toolsTab" class="tab" type="button" aria-pressed="false">Tools</button>
   </nav>
   <div class="file-actions">
     <button id="settings" class="icon-button" type="button" aria-label="Settings" title="Settings">
       <img src="assets/cfg.svg" alt="">
     </button>
-    <button id="load" type="button">Load</button>
-    <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden>
-    <button id="import" type="button" disabled>Import</button>
-    <input id="importFile" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" multiple hidden>
-    <button id="export" type="button" disabled>Save</button>
+    <div id="editorFileActions" class="editor-file-actions">
+      <button id="load" type="button">Load</button>
+      <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden>
+      <button id="import" type="button" disabled>Import</button>
+      <input id="importFile" type="file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp,image/bmp,image/tiff" multiple hidden>
+      <button id="export" type="button" disabled>Save</button>
+    </div>
   </div>
 </header>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
@@ -36,6 +39,7 @@
     <fieldset class="strategy-options scaling-options">
       <legend>Scaling</legend>
       <label><input id="roundTransformNumbers" type="checkbox"> Round numbers</label>
+      <label title="Round positions and dimensions to whole SVG units"><input id="integerNumbers" type="checkbox"> Integer</label>
     </fieldset>
     <fieldset class="strategy-options session-options">
       <legend>Session</legend>
@@ -248,6 +252,7 @@
       <button id="animatorRig" type="button">Read pivots</button>
       <label class="animator-toggle"><input id="animatorShowPivots" type="checkbox" checked> Show pivots</label>
       <div id="animatorStatus" class="animator-status" role="status">Load an SVG with pivot connections to begin.</div>
+      <p class="hint">Shift-click adds parts to the selection; drag any selected part to move the whole selection between frames, with or without a rig. Ctrl/Cmd-click-drag selects and moves an individual SVG element.</p>
       <div id="animatorTree" class="animator-tree"><p class="muted">No rig loaded.</p></div>
       <hr>
       <h3>Selected Joint / Center</h3>
@@ -282,6 +287,24 @@
         <input id="animatorProjectFile" type="file" accept=".svgaproj,application/json" hidden>
       </div>
     </section>
+  </section>
+  <section id="toolsView" class="view-panel tools-view" hidden>
+    <div class="tools-card">
+      <h1>Tools</h1>
+      <p>Convert multiple raster images to SVG files and save them automatically in <code>out/</code>.</p>
+      <p class="hint">Image conversion requires the desktop app. Simplify works with Pixelized conversion output.</p>
+      <div class="tools-options">
+        <label><input id="toolsSimplify" type="checkbox"> Simplify</label>
+        <label><input id="toolsFormat" type="checkbox"> Format</label>
+      </div>
+      <div class="tools-actions">
+        <button id="convertMultipleImages" class="tools-convert" type="button">Convert multiple images</button>
+        <button id="convertImageFolder" type="button">Choose folder</button>
+        <button id="cancelToolsConversion" type="button" hidden>Cancel</button>
+      </div>
+      <p id="toolsStatus" class="code-status" role="status" aria-live="polite">Choose images to convert.</p>
+      <ul id="toolsResults" class="tools-results" aria-live="polite"></ul>
+    </div>
   </section>
 </main>
 <script src="app.js"></script></body></html>

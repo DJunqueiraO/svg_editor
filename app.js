@@ -1,10 +1,12 @@
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 let svg=null, selected=[], mode="move", drag=null, marqueeDrag=null, treeSelectionAnchor=null, keyCounter=0, clipboard=[], history=[], historyIndex=-1, zoom=1, panX=0;
+let toolsEnabled=false;
 let svgAnimationsStopped=false;
 let currentSaveName="edited_artwork.svg";
 let currentSvgSourcePath="";
 let historyBytes=0,codeUndoBytes=0,codeRedoBytes=0;
 let roundTransformNumbers=false,roundTransformNumbersChangedByUser=false,roundTransformNumbersPreferenceLoaded=false,roundTransformNumbersPersistenceQueue=Promise.resolve();
+let integerNumbers=false,integerNumbersChangedByUser=false,integerNumbersPreferenceLoaded=false,integerNumbersPersistenceQueue=Promise.resolve();
 const drawable="g,path,rect,circle,ellipse,line,polyline,polygon,text,use,image";
 const MAX_HISTORY_BYTES=32*1024*1024,MAX_TREE_ROWS=200,MAX_HIGHLIGHT_CHARS=250000,MAX_HIGHLIGHT_LINES=5000;
 function svgFilenameFor(fileName){
@@ -70,7 +72,10 @@ function viewBoxOf(){
    if(n.length===4&&n.every(isFinite)&&n[2]>0&&n[3]>0)return{x:n[0],y:n[1],w:n[2],h:n[3]}}
  return null;
 }
-function applyViewBox(vb){svg.setAttribute("viewBox",[round2(vb.x),round2(vb.y),round2(vb.w),round2(vb.h)].join(" "))}
+function applyViewBox(vb){
+ const normalize=integerNumbers?roundIntegerValue:round2;
+ svg.setAttribute("viewBox",[normalize(vb.x),normalize(vb.y),normalize(vb.w),normalize(vb.h)].join(" "));
+}
 function viewBoxEnsure(){
  let vb=viewBoxOf();if(vb)return vb;
  let b=null;try{b=editorBBox(svg)}catch(e){b=null}
@@ -296,6 +301,18 @@ function persistRoundTransformNumbers(enabled){
  roundTransformNumbersPersistenceQueue=write.catch(()=>{});
  return write;
 }
+function persistIntegerNumbers(enabled){
+ const write=integerNumbersPersistenceQueue.then(async()=>{
+   try{localStorage.setItem("integerNumbers",String(enabled))}
+   catch(error){console.warn("Could not save the integer setting in local storage:",error)}
+   const api=window.pywebview?.api;
+   if(typeof api?.set_integer_numbers!=="function")return;
+   const result=await api.set_integer_numbers(enabled);
+   if(result?.error)throw new Error(result.error);
+ });
+ integerNumbersPersistenceQueue=write.catch(()=>{});
+ return write;
+}
 async function syncRoundTransformNumbersWithDesktop(){
  const api=window.pywebview?.api;
  if(typeof api?.get_round_transform_numbers!=="function")return;
@@ -311,6 +328,27 @@ async function syncRoundTransformNumbersWithDesktop(){
    $("roundTransformNumbers").checked=roundTransformNumbers;
    try{localStorage.setItem("roundTransformNumbers",String(roundTransformNumbers))}
    catch(error){console.warn("Could not save the restored round numbers preference:",error)}
+ }
+}
+async function syncIntegerNumbersWithDesktop(){
+ const api=window.pywebview?.api;
+ if(typeof api?.get_integer_numbers!=="function")return;
+ if(integerNumbersChangedByUser){
+   await persistIntegerNumbers(integerNumbers);
+   return;
+ }
+ const result=await api.get_integer_numbers();
+ if(result?.error)throw new Error(result.error);
+ if(typeof result?.enabled==="boolean"&&result.configured!==false){
+   integerNumbers=result.enabled;
+   integerNumbersPreferenceLoaded=true;
+   $("integerNumbers").checked=integerNumbers;
+   if(integerNumbers){
+     roundTransformNumbers=false;
+     $("roundTransformNumbers").checked=false;
+   }
+   try{localStorage.setItem("integerNumbers",String(integerNumbers))}
+   catch(error){console.warn("Could not save the restored integer preference:",error)}
  }
 }
 async function syncImageConversionStrategyWithDesktop(){
@@ -329,7 +367,7 @@ async function syncImageConversionStrategyWithDesktop(){
  }
 }
 function handleDesktopApiReady(){
- Promise.all([syncImageConversionStrategyWithDesktop(),syncRoundTransformNumbersWithDesktop()]).catch(error=>{
+ Promise.all([syncImageConversionStrategyWithDesktop(),syncRoundTransformNumbersWithDesktop(),syncIntegerNumbersWithDesktop()]).catch(error=>{
    console.warn("Could not synchronize application settings:",error);
    $("codeStatus").textContent=`Could not persist application settings: ${error.message}`;
  });
@@ -349,6 +387,16 @@ document.querySelectorAll('input[name="imageConversionStrategy"]').forEach(input
 $("roundTransformNumbers").addEventListener("change",event=>{
  roundTransformNumbersChangedByUser=true;
  roundTransformNumbers=event.target.checked;
+ if(roundTransformNumbers){
+   integerNumbers=false;
+   $("integerNumbers").checked=false;
+   integerNumbersChangedByUser=true;
+   integerNumbersPreferenceLoaded=true;
+   persistIntegerNumbers(false).catch(error=>{
+     console.warn("Could not persist the integer setting:",error);
+     $("codeStatus").textContent=`Could not persist Integer setting: ${error.message}`;
+   });
+ }
  roundTransformNumbersPreferenceLoaded=true;
  persistRoundTransformNumbers(roundTransformNumbers).catch(error=>{
    console.warn("Could not persist the round numbers preference:",error);
@@ -366,6 +414,36 @@ $("roundTransformNumbers").addEventListener("change",event=>{
      });
      if(wrapper.firstElementChild)renderTransform(wrapper.firstElementChild);
    });
+   saveHistory();
+ }else scheduleSessionSave();
+});
+$("integerNumbers").addEventListener("change",event=>{
+ integerNumbersChangedByUser=true;
+ integerNumbers=event.target.checked;
+ integerNumbersPreferenceLoaded=true;
+ if(integerNumbers){
+   roundTransformNumbers=false;
+   $("roundTransformNumbers").checked=false;
+   roundTransformNumbersChangedByUser=true;
+   roundTransformNumbersPreferenceLoaded=true;
+   persistRoundTransformNumbers(false).catch(error=>{
+     console.warn("Could not persist the round numbers preference:",error);
+     $("codeStatus").textContent=`Could not persist Round numbers setting: ${error.message}`;
+   });
+ }
+ persistIntegerNumbers(integerNumbers).catch(error=>{
+   console.warn("Could not persist the integer setting:",error);
+   $("codeStatus").textContent=`Could not persist Integer setting: ${error.message}`;
+ });
+ if(integerNumbers&&svg){
+   wrappers().forEach(wrapper=>{
+     ["tx","ty","angle"].forEach(key=>{
+       const value=Number(wrapper.dataset[key]);
+       if(Number.isFinite(value))wrapper.dataset[key]=String(roundIntegerValue(value));
+     });
+     if(wrapper.firstElementChild)renderTransform(wrapper.firstElementChild);
+   });
+   refreshViewBoxOverlay();syncDimInputs(true);
    saveHistory();
  }else scheduleSessionSave();
 });
@@ -532,16 +610,27 @@ function centerInParent(el){
  const m=el.getCTM(),b=editorBBox(el),pts=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].map(([x,y])=>{const p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(m).matrixTransform(inv)});
  const c={x:(Math.min(...pts.map(p=>p.x))+Math.max(...pts.map(p=>p.x)))/2,y:(Math.min(...pts.map(p=>p.y))+Math.max(...pts.map(p=>p.y)))/2};if(old!==null)w.setAttribute("transform",old);return c;
 }
+function roundIntegerValue(value){const rounded=Math.round(value);return Object.is(rounded,-0)?0:rounded}
 function roundTransformValue(value){const rounded=Math.round(value*10)/10;return Object.is(rounded,-0)?0:rounded}
-function formatTransformValue(value){return roundTransformNumbers?roundTransformValue(value).toFixed(1):String(value)}
-function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.dataset.tx,ty=+w.dataset.ty,a=+w.dataset.angle,sx=+w.dataset.sx||1,sy=+w.dataset.sy||1,base=w.dataset.baseTransform||"";w.setAttribute("transform",`${base} translate(${formatTransformValue(tx)} ${formatTransformValue(ty)}) translate(${formatTransformValue(c.x)} ${formatTransformValue(c.y)}) rotate(${formatTransformValue(a)}) scale(${formatTransformValue(sx)} ${formatTransformValue(sy)}) translate(${formatTransformValue(-c.x)} ${formatTransformValue(-c.y)})`.trim());refreshSelectionOverlay()}
-function normalizeTransformValue(value,min=-Infinity){return roundTransformNumbers?Math.max(min,roundTransformValue(value)):value}
+function formatTransformValue(value){
+ if(integerNumbers)return String(roundIntegerValue(value));
+ return roundTransformNumbers?roundTransformValue(value).toFixed(1):String(value);
+}
+function formatTransformCenter(value){
+ return roundTransformNumbers?roundTransformValue(value).toFixed(1):String(value);
+}
+function formatScaleValue(value){return integerNumbers?String(value):formatTransformValue(value)}
+function renderTransform(el){const w=wrapperOf(el),c=centerInParent(el),tx=+w.dataset.tx,ty=+w.dataset.ty,a=+w.dataset.angle,sx=+w.dataset.sx||1,sy=+w.dataset.sy||1,base=w.dataset.baseTransform||"";w.setAttribute("transform",`${base} translate(${formatTransformValue(tx)} ${formatTransformValue(ty)}) translate(${formatTransformCenter(c.x)} ${formatTransformCenter(c.y)}) rotate(${formatTransformValue(a)}) scale(${formatScaleValue(sx)} ${formatScaleValue(sy)}) translate(${formatTransformCenter(-c.x)} ${formatTransformCenter(-c.y)})`.trim());refreshSelectionOverlay()}
+function normalizeTransformValue(value,min=-Infinity){
+ if(integerNumbers)return Math.max(min,roundIntegerValue(value));
+ return roundTransformNumbers?Math.max(min,roundTransformValue(value)):value;
+}
 function roundSvgTransformAttributes(root){
  const numberPattern=/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
  const elements=[...(root.matches?.("[transform]")?[root]:[]),...editorElements(root,"[transform]")];
  elements.forEach(element=>{
    const value=element.getAttribute("transform");
-   element.setAttribute("transform",value.replace(numberPattern,number=>formatTransformValue(Number(number))));
+   element.setAttribute("transform",value.replace(numberPattern,number=>roundTransformValue(Number(number)).toFixed(1)));
  });
 }
 function setAngle(a){
@@ -1038,17 +1127,23 @@ function vectorInUnrotatedAxes(point,center,angle){
  const radians=-angle*Math.PI/180,dx=point.x-center.x,dy=point.y-center.y;
  return{x:dx*Math.cos(radians)-dy*Math.sin(radians),y:dx*Math.sin(radians)+dy*Math.cos(radians)};
 }
+function selectedElementAtHit(candidate,target){
+ return selected.find(element=>element===candidate||element.contains(target))||null;
+}
 function startElementDrag(e,host){
  if(!svg||!host.contains(e.target)||e.button!==0)return;
  host.focus({preventScroll:true});
  const precise=e.ctrlKey||e.metaKey;
- const el=precise?preciseSelectionElement(e.target):preferredSelectionElement(e.target);
+ let el=precise?preciseSelectionElement(e.target):preferredSelectionElement(e.target);
  if(!el){
    marqueeDrag={host,pointerId:e.pointerId,start:{x:e.clientX,y:e.clientY},current:{x:e.clientX,y:e.clientY},
      additive:e.shiftKey,toggle:e.ctrlKey||e.metaKey,active:false};
    e.preventDefault();
    try{host.setPointerCapture(e.pointerId)}catch(_){}
    return;
+ }
+ if(!precise&&!e.shiftKey&&selected.length){
+   el=selectedElementAtHit(el,e.target)||el;
  }
  let deselectedWithModifier=false;
  if(precise){
@@ -1067,20 +1162,25 @@ function startElementDrag(e,host){
  if(deselectedWithModifier)return;
  if((builderEnabled||visualEnabled)&&codeEnabled&&selected.includes(el))navigateCodeToElement(el);
  const items=topSelectedWrappers().map(wrapper=>{
-   const item=wrapper.firstElementChild;
-   return item?{el:item,tx:+wrapper.dataset.tx||0,ty:+wrapper.dataset.ty||0,angle:+wrapper.dataset.angle||0,sx:+wrapper.dataset.sx||1,sy:+wrapper.dataset.sy||1}:null;
+   const element=wrapper.firstElementChild;
+   if(!element)return null;
+   const center=centerInParent(element),bounds=editorBBox(element);
+   return{
+     el:element,tx:+wrapper.dataset.tx||0,ty:+wrapper.dataset.ty||0,angle:+wrapper.dataset.angle||0,
+     sx:+wrapper.dataset.sx||1,sy:+wrapper.dataset.sy||1,
+     start:parentPoint(element,e.clientX,e.clientY),
+     center:{x:center.x+(+wrapper.dataset.tx||0),y:center.y+(+wrapper.dataset.ty||0)},
+     width:Math.max(bounds.width,.01),height:Math.max(bounds.height,.01)
+   };
  }).filter(Boolean);
  if(!items.length)return;
- const p=parentPoint(el,e.clientX,e.clientY),center=centerInParent(el),bounds=editorBBox(el);
- const item=items.find(entry=>entry.el===el)||items[0],actualCenter={x:center.x+item.tx,y:center.y+item.ty};
- const startVector=vectorInUnrotatedAxes(p,actualCenter,item.angle);
+ const item=items.find(entry=>entry.el===el)||items.find(entry=>entry.el.contains(e.target))||items[0];
+ const startVector=vectorInUnrotatedAxes(item.start,item.center,item.angle);
  drag={
-   host,els:items.map(entry=>entry.el),start:p,items,
-   center:actualCenter,
-   angle:item.angle,
-   startAngle:Math.atan2(p.y-actualCenter.y,p.x-actualCenter.x)*180/Math.PI,
-   startVector,width:Math.max(bounds.width,0.01),height:Math.max(bounds.height,0.01),
-   startSx:item.sx,startSy:item.sy,moved:false
+   host,els:items.map(entry=>entry.el),items,primary:item,
+   pointerStart:{x:e.clientX,y:e.clientY},
+   startAngle:Math.atan2(item.start.y-item.center.y,item.start.x-item.center.x)*180/Math.PI,
+   startVector,moved:false
  };
  e.preventDefault();
  try{host.setPointerCapture(e.pointerId)}catch(_){}
@@ -1100,21 +1200,40 @@ function moveElementDrag(e){
    return;
  }
  if(!drag)return;
- const p=parentPoint(drag.els[0],e.clientX,e.clientY);
- if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)>0.01)drag.moved=true;
+ if(Math.hypot(e.clientX-drag.pointerStart.x,e.clientY-drag.pointerStart.y)>0.5)drag.moved=true;
  if(mode==="move"){
-   drag.items.forEach(item=>{const w=wrapperOf(item.el);w.dataset.tx=String(normalizeTransformValue(item.tx+p.x-drag.start.x));w.dataset.ty=String(normalizeTransformValue(item.ty+p.y-drag.start.y));renderTransform(item.el)});
- }else if(mode==="rotate"&&drag.items.length===1){
-   const item=drag.items[0],now=Math.atan2(p.y-drag.center.y,p.x-drag.center.x)*180/Math.PI,w=wrapperOf(item.el);
-   w.dataset.angle=String(normalizeTransformValue(item.angle+now-drag.startAngle));renderTransform(item.el);updateTreeSelection();
- }else if(mode==="resize"&&drag.items.length===1){
-   const item=drag.items[0],next=vectorInUnrotatedAxes(p,drag.center,item.angle),w=wrapperOf(item.el);
+   drag.items.forEach(item=>{
+     const point=parentPoint(item.el,e.clientX,e.clientY),wrapper=wrapperOf(item.el);
+     wrapper.dataset.tx=String(normalizeTransformValue(item.tx+point.x-item.start.x));
+     wrapper.dataset.ty=String(normalizeTransformValue(item.ty+point.y-item.start.y));
+     renderTransform(item.el);
+   });
+ }else if(mode==="rotate"){
+   const primary=drag.primary,point=parentPoint(primary.el,e.clientX,e.clientY);
+   const now=Math.atan2(point.y-primary.center.y,point.x-primary.center.x)*180/Math.PI;
+   const delta=normalizeAngle(now-drag.startAngle);
+   drag.items.forEach(item=>{
+     const wrapper=wrapperOf(item.el);
+     wrapper.dataset.angle=String(normalizeTransformValue(item.angle+delta));
+     renderTransform(item.el);
+   });
+   updateTreeSelection();
+ }else if(mode==="resize"){
+   const primary=drag.primary,point=parentPoint(primary.el,e.clientX,e.clientY);
+   const next=vectorInUnrotatedAxes(point,primary.center,primary.angle);
    const deltaX=next.x-drag.startVector.x,deltaY=next.y-drag.startVector.y;
    const sideX=drag.startVector.x===0?Math.sign(deltaX):Math.sign(drag.startVector.x);
    const sideY=drag.startVector.y===0?Math.sign(deltaY):Math.sign(drag.startVector.y);
-   const sx=normalizeTransformValue(Math.max(0.02,Math.min(100,drag.startSx*(1+sideX*deltaX/(drag.width/2)))),0.1);
-   const sy=normalizeTransformValue(Math.max(0.02,Math.min(100,drag.startSy*(1+sideY*deltaY/(drag.height/2)))),0.1);
-   w.dataset.sx=String(sx);w.dataset.sy=String(sy);renderTransform(item.el);
+   const nextSx=Math.max(0.02,Math.min(100,primary.sx*(1+sideX*deltaX/(primary.width/2))));
+   const nextSy=Math.max(0.02,Math.min(100,primary.sy*(1+sideY*deltaY/(primary.height/2))));
+   const scaleX=nextSx/primary.sx,scaleY=nextSy/primary.sy;
+   drag.items.forEach(item=>{
+     const wrapper=wrapperOf(item.el),requestedSx=Math.max(0.02,Math.min(100,item.sx*scaleX));
+     const requestedSy=Math.max(0.02,Math.min(100,item.sy*scaleY));
+     const sx=integerNumbers&&item.width>.01?Math.max(1,Math.round(item.width*requestedSx))/item.width:normalizeTransformValue(requestedSx,0.1);
+     const sy=integerNumbers&&item.height>.01?Math.max(1,Math.round(item.height*requestedSy))/item.height:normalizeTransformValue(requestedSy,0.1);
+     wrapper.dataset.sx=String(sx);wrapper.dataset.sy=String(sy);renderTransform(item.el);
+   });
  }
 }
 function finishElementDrag(e){
@@ -1713,27 +1832,45 @@ function resetAnimatorState(clearUi=true){
    $("animatorTree").innerHTML='<p class="muted">No rig loaded.</p>';
    $("animatorFrames").replaceChildren();$("animatorSelected").textContent="None";
    $("animatorAngle").disabled=true;$("animatorAngleNumber").disabled=true;$("animatorReset").disabled=true;
-   $("animatorSaveAnimated").disabled=true;$("animatorSaveProject").disabled=true;
+   $("animatorSaveAnimated").disabled=true;$("animatorSaveProject").disabled=!svg;
    $("animatorDuplicateFrame").disabled=true;$("animatorDeleteFrame").disabled=true;
    $("animatorPlay").textContent="Play";
-   animatorStatus("Load an SVG with pivot connections to begin.");
+   animatorStatus("Load an SVG; read pivots for joint controls or drag groups to move them.");
+ }
+}
+function serializeAnimatorBaseSvg(){
+ const saved=wrappers().map(wrapper=>({wrapper,transform:wrapper.getAttribute("transform")}));
+ try{
+   wrappers().forEach(wrapper=>{
+     const base=wrapper.dataset.baseTransform;
+     if(base)wrapper.setAttribute("transform",base);
+     else wrapper.removeAttribute("transform");
+   });
+   return serializeSvg(null,{preserveLinkedContent:true});
+ }finally{
+   saved.forEach(({wrapper,transform})=>{
+     if(transform===null)wrapper.removeAttribute("transform");
+     else wrapper.setAttribute("transform",transform);
+   });
+   refreshSelectionOverlay();
  }
 }
 function animatorHistoryState(){
  return JSON.stringify({
    pose:currentAnimatorPose(),
    scales:currentAnimatorScales(),
+   translations:currentAnimatorTranslations(),
    centerOffset:animatorCenter?{...animatorCenter.offset}:null,
-   frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)})),
+   frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales),translations:{...(frame.translations||{})}})),
    frameIndex:animatorFrameIndex
  });
 }
 function resetAnimatorHistory(){
- animatorHistory=animatorRig.length?[animatorHistoryState()]:[];
+ animatorHistory=svg?[animatorHistoryState()]:[];
  animatorHistoryIndex=animatorHistory.length-1;
 }
 function recordAnimatorHistory(){
- if(!animatorRig.length)return;
+ if(!svg)return;
  const state=animatorHistoryState();
  if(animatorHistory[animatorHistoryIndex]===state)return;
  animatorHistory=animatorHistory.slice(0,animatorHistoryIndex+1);
@@ -1752,6 +1889,7 @@ function restoreAnimatorHistory(direction){
  }
  applyAnimatorAngles(state.pose);
  applyAnimatorScales(state.scales);
+ applyAnimatorTranslations(state.translations);
  renderAnimatorFrames();scheduleSessionSave();
  return true;
 }
@@ -1801,7 +1939,11 @@ function readAnimatorRig({saveBase=true}={}){
    resetAnimatorState(true);animatorStatus('Define the rig center with one connection="center" pivot or one class="pivot-center" group, not both.',true);return false;
  }
  if(!pivots.length){
-   resetAnimatorState(true);animatorStatus('No <circle class="pivot" connection="child+parent"> joints were found.',true);return false;
+   animatorRig=[];animatorCenter=null;animatorSelectedId="";
+   $("animatorAngle").disabled=true;$("animatorAngleNumber").disabled=true;$("animatorReset").disabled=true;
+   renderAnimatorTree();renderAnimatorFrames();
+   animatorStatus('No <circle class="pivot" connection="child+parent"> joints were found. Groups can still be moved directly.');
+   return false;
  }
  animatorRig.forEach(bone=>{
    if(bone.baseTransform===null)bone.wrapper.removeAttribute("transform");
@@ -1905,7 +2047,7 @@ function readAnimatorRig({saveBase=true}={}){
    };
  }
  animatorSelectedId=animatorCenter?ANIMATOR_CENTER_ID:animatorRig[0].key;
- animatorBaseSvg=saveBase?serializeSvg():"";
+ animatorBaseSvg=saveBase?serializeAnimatorBaseSvg():"";
  if(!animatorBaseSvg)animatorBaseSvg=serializeSvg();
  applyAnimatorPose();renderAnimatorTree();renderAnimatorFrames();
  resetAnimatorHistory();
@@ -1958,11 +2100,14 @@ function applyAnimatorPose(){
    else bone.wrapper.setAttribute("transform",bone.baseTransform);
  });
  if(animatorCenter){
+   if(animatorCenter.baseTransform===null)animatorCenter.wrapper.removeAttribute("transform");
+   else animatorCenter.wrapper.setAttribute("transform",animatorCenter.baseTransform);
+ }
+ if(animatorCenter){
    const {wrapper,baseTransform,baseMatrix,offset}=animatorCenter;
-   if(baseTransform===null)wrapper.removeAttribute("transform");
-   else wrapper.setAttribute("transform",baseTransform);
    const parentActual=multiplyMatrix(rootInverse,matrixFromSvg(wrapper.parentElement.getCTM()));
-   const desired=multiplyMatrix(translateMatrix(offset.x||0,offset.y||0),baseMatrix);
+   const editOffset=translateMatrix(Number(wrapper.dataset.animatorTx)||0,Number(wrapper.dataset.animatorTy)||0);
+   const desired=multiplyMatrix(editOffset,multiplyMatrix(translateMatrix(offset.x||0,offset.y||0),baseMatrix));
    wrapper.setAttribute("transform",matrixAttribute(multiplyMatrix(inverseMatrix(parentActual),desired)));
  }
  const domDepth=wrapper=>{
@@ -1976,9 +2121,23 @@ function applyAnimatorPose(){
    appliedElements.add(bone.childId);
    const parentActual=multiplyMatrix(rootInverse,matrixFromSvg(bone.wrapper.parentElement.getCTM()));
    const centerTransform=animatorCenter?translateMatrix(animatorCenter.offset.x,animatorCenter.offset.y):matrix();
-   const desired=multiplyMatrix(centerTransform,multiplyMatrix(worldTransforms.get(bone.childId),bone.baseMatrix));
-   bone.wrapper.setAttribute("transform",matrixAttribute(multiplyMatrix(inverseMatrix(parentActual),desired)));
+   const desired=multiplyMatrix(translateMatrix(Number(bone.wrapper.dataset.animatorTx)||0,Number(bone.wrapper.dataset.animatorTy)||0),
+     multiplyMatrix(centerTransform,multiplyMatrix(worldTransforms.get(bone.childId),bone.baseMatrix)));
+   const local=multiplyMatrix(inverseMatrix(parentActual),desired);
+   bone.wrapper.setAttribute("transform",matrixAttribute(local));
  });
+ wrappers().filter(wrapper=>!animatorRig.some(bone=>bone.wrapper===wrapper)&&animatorCenter?.wrapper!==wrapper)
+   .sort((a,b)=>domDepth(a)-domDepth(b)).forEach(wrapper=>{
+     const element=wrapper.firstElementChild;
+     if(!element)return;
+     renderTransform(element);
+     const x=Number(wrapper.dataset.animatorTx)||0,y=Number(wrapper.dataset.animatorTy)||0;
+     if(x||y){
+       const parentActual=multiplyMatrix(rootInverse,matrixFromSvg(wrapper.parentElement.getCTM()));
+       const parentOffset=multiplyMatrix(inverseMatrix(parentActual),multiplyMatrix(translateMatrix(x,y),parentActual));
+       wrapper.setAttribute("transform",`${matrixAttribute(parentOffset)} ${wrapper.getAttribute("transform")||""}`.trim());
+     }
+   });
  refreshViewBoxOverlay();
  drawAnimatorRigOverlay();
  const selectedBone=animatorRig.find(bone=>bone.key===animatorSelectedId);
@@ -2086,6 +2245,23 @@ function selectAnimatorCenter(){
 }
 function currentAnimatorPose(){return Object.fromEntries(animatorRig.map(bone=>[bone.key,bone.angle]))}
 function currentAnimatorScales(){return Object.fromEntries(animatorRig.map(bone=>[bone.key,{x:bone.scaleX,y:bone.scaleY}]))}
+function currentAnimatorTranslations(){
+ return Object.fromEntries(wrappers().map(wrapper=>[wrapper.getAttribute("data-editor-wrapper"),{
+   x:Number(wrapper.dataset.animatorTx)||0,y:Number(wrapper.dataset.animatorTy)||0
+ }]));
+}
+function applyAnimatorTranslations(translations){
+ if(!translations||typeof translations!=="object")return;
+ wrappers().forEach(wrapper=>{
+   const value=translations[wrapper.getAttribute("data-editor-wrapper")]||{};
+   const x=Number(value.x)||0,y=Number(value.y)||0;
+   wrapper.dataset.animatorTx=String(x);wrapper.dataset.animatorTy=String(y);
+   if(animatorRig.length)return;
+   wrapper.dataset.tx=String(x);wrapper.dataset.ty=String(y);
+   if(wrapper.firstElementChild)renderTransform(wrapper.firstElementChild);
+ });
+ if(animatorRig.length)applyAnimatorPose();
+}
 function animatorScaleValue(value,fallback=1){
  const scale=Number(value);
  return Number.isFinite(scale)?Math.max(.01,Math.min(100,scale)):fallback;
@@ -2112,23 +2288,26 @@ function renderAnimatorFrames(){
    button.setAttribute("role","tab");button.setAttribute("aria-selected",String(index===animatorFrameIndex));
    const count=Object.values(frame.angles).filter(angle=>Math.abs(Number(angle)||0)>.01).length;
    const resized=Object.values(frame.scales||{}).filter(scale=>Math.abs((Number(scale?.x)||1)-1)>.01||Math.abs((Number(scale?.y)||1)-1)>.01).length;
-   button.innerHTML=`<strong>Frame ${index+1}</strong><span>${count} joint(s), ${resized} resized</span>`;
+   const moved=Object.values(frame.translations||{}).filter(position=>Math.hypot(Number(position?.x)||0,Number(position?.y)||0)>.01).length;
+   button.innerHTML=`<strong>Frame ${index+1}</strong><span>${count} joint(s), ${resized} resized, ${moved} moved</span>`;
    button.title=`Select frame ${index+1}`;button.onclick=()=>selectAnimatorFrame(index);host.append(button);
  });
  $("animatorSaveAnimated").disabled=animatorFrames.length===0;
- $("animatorSaveProject").disabled=!animatorRig.length;
+ $("animatorSaveProject").disabled=!svg;
  $("animatorDeleteFrame").disabled=animatorFrameIndex<0;
  $("animatorDuplicateFrame").disabled=animatorFrameIndex<0;
 }
 function selectAnimatorFrame(index){
  if(index<0||index>=animatorFrames.length)return;
  if(animatorPlayback)stopAnimatorPlayback();
- animatorFrameIndex=index;applyAnimatorAngles(animatorFrames[index].angles);applyAnimatorScales(animatorFrames[index].scales);renderAnimatorFrames();scheduleSessionSave();
+ animatorFrameIndex=index;applyAnimatorAngles(animatorFrames[index].angles);applyAnimatorScales(animatorFrames[index].scales);
+ applyAnimatorTranslations(animatorFrames[index].translations);renderAnimatorFrames();scheduleSessionSave();
 }
 function saveAnimatorPose(){
- if(!animatorRig.length){animatorStatus("Read the SVG pivot connections first.",true);return}
+ if(!svg){animatorStatus("Load an SVG before adding a frame.",true);return}
  if(animatorPlayback)stopAnimatorPlayback();
- animatorFrames.push({angles:currentAnimatorPose(),scales:currentAnimatorScales()});animatorFrameIndex=animatorFrames.length-1;
+ if(!animatorHistory.length)resetAnimatorHistory();
+ animatorFrames.push({angles:currentAnimatorPose(),scales:currentAnimatorScales(),translations:currentAnimatorTranslations()});animatorFrameIndex=animatorFrames.length-1;
  renderAnimatorFrames();animatorStatus(`Saved frame ${animatorFrameIndex+1}.`);
  recordAnimatorHistory();
  scheduleSessionSave();
@@ -2199,7 +2378,7 @@ function toggleAnimatorPlayback(){
    const elapsed=performance.now()-started,step=Math.floor(elapsed/frameDuration);
    const index=(startIndex+step)%animatorFrames.length,progress=(elapsed%frameDuration)/frameDuration;
    const from=animatorFrames[index].angles,to=animatorFrames[(index+1)%animatorFrames.length].angles;
-   const fromScales=animatorFrames[index].scales||{},toScales=animatorFrames[(index+1)%animatorFrames.length].scales||{},angles={},scales={};
+   const fromScales=animatorFrames[index].scales||{},toScales=animatorFrames[(index+1)%animatorFrames.length].scales||{},angles={},scales={},translations={};
    animatorRig.forEach(bone=>{
      const start=Number(from[bone.key]??from[bone.childId])||0,end=Number(to[bone.key]??to[bone.childId])||0;
      angles[bone.key]=start+normalizeAngle(end-start)*progress;
@@ -2209,22 +2388,43 @@ function toggleAnimatorPlayback(){
      const startY=animatorScaleValue(startScale.y),endY=animatorScaleValue(endScale.y);
      scales[bone.key]={x:startX+(endX-startX)*progress,y:startY+(endY-startY)*progress};
    });
-   animatorFrameIndex=index;applyAnimatorAngles(angles);applyAnimatorScales(scales);renderAnimatorFrames();
+   if(!animatorRig.length){
+     const fromTranslations=animatorFrames[index].translations||{},toTranslations=animatorFrames[(index+1)%animatorFrames.length].translations||{};
+     wrappers().forEach(wrapper=>{
+       const key=wrapper.getAttribute("data-editor-wrapper"),from=fromTranslations[key]||{},to=toTranslations[key]||{};
+       translations[key]={
+         x:(Number(from.x)||0)+((Number(to.x)||0)-(Number(from.x)||0))*progress,
+         y:(Number(from.y)||0)+((Number(to.y)||0)-(Number(from.y)||0))*progress
+       };
+     });
+   }
+   animatorFrameIndex=index;applyAnimatorAngles(angles);applyAnimatorScales(scales);applyAnimatorTranslations(translations);renderAnimatorFrames();
  },1000/30);
+}
+function serializeAnimatedFrame(){
+ const doc=new DOMParser().parseFromString(serializeSvg(null,{preserveLinkedContent:true}),"image/svg+xml");
+ if(doc.documentElement?.localName!=="svg")throw new Error("Could not serialize an animation frame.");
+ doc.querySelectorAll("style[data-editor-original-css]").forEach(styles=>styles.removeAttribute("data-editor-original-css"));
+ doc.querySelectorAll("[data-editor-external-href]").forEach(group=>{
+  ["data-editor-external-href","data-editor-external-href-attribute","data-editor-external-had-style",
+   "data-editor-external-style","data-editor-external-content","data-editor-background-image-href"]
+   .forEach(attribute=>group.removeAttribute(attribute));
+ });
+ doc.querySelectorAll("[data-editor-external-visual]").forEach(visual=>visual.removeAttribute("data-editor-external-visual"));
+ return doc.documentElement;
 }
 function makeAnimatedSvg(){
  if(!animatorFrames.length)throw new Error("Add at least one animation frame first.");
- const savedPose=currentAnimatorPose(),savedScales=currentAnimatorScales(),savedIndex=animatorFrameIndex,frames=[];
+ const savedPose=currentAnimatorPose(),savedScales=currentAnimatorScales(),savedTranslations=currentAnimatorTranslations(),savedIndex=animatorFrameIndex,frames=[];
  try{
    animatorFrames.forEach(frame=>{
      applyAnimatorAngles(frame.angles);
      applyAnimatorScales(frame.scales);
-     const doc=new DOMParser().parseFromString(serializeSvg(),"image/svg+xml");
-     if(doc.documentElement?.localName!=="svg")throw new Error("Could not serialize an animation frame.");
-     frames.push(doc.documentElement);
+     applyAnimatorTranslations(frame.translations);
+     frames.push(serializeAnimatedFrame());
    });
  }finally{
-   applyAnimatorAngles(savedPose);applyAnimatorScales(savedScales);animatorFrameIndex=savedIndex;renderAnimatorFrames();
+   applyAnimatorAngles(savedPose);applyAnimatorScales(savedScales);applyAnimatorTranslations(savedTranslations);animatorFrameIndex=savedIndex;renderAnimatorFrames();
  }
  const animated=frames[0].cloneNode(false),frameCount=frames.length;
  const keyTimes=frames.map((_,index)=>(index/frameCount).toString()).join(";");
@@ -2251,12 +2451,12 @@ async function saveAnimatorSvg(animated=false){
  }catch(error){animatorStatus(error.message||String(error),true)}
 }
 async function saveAnimatorProject(){
- if(!animatorRig.length||!animatorBaseSvg){animatorStatus("Read the SVG pivot connections before saving a project.",true);return}
+ if(!svg){animatorStatus("Load an SVG before saving a project.",true);return}
  const project={
-   format:"svg-editor-animation",version:1,sourceSvg:animatorBaseSvg,filename:currentSaveName,
+   format:"svg-editor-animation",version:1,sourceSvg:animatorBaseSvg||serializeSvg(),filename:currentSaveName,
    fps:Math.max(1,Math.min(60,Number($("animatorFps").value)||8)),
-   frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)})),
-   frameIndex:animatorFrameIndex,pose:currentAnimatorPose(),scales:currentAnimatorScales(),
+   frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales),translations:{...(frame.translations||{})}})),
+   frameIndex:animatorFrameIndex,pose:currentAnimatorPose(),scales:currentAnimatorScales(),translations:currentAnimatorTranslations(),
    centerOffset:animatorCenter?{...animatorCenter.offset}:null
  };
  const content=JSON.stringify(project),name=currentSaveName.replace(/\.svg$/i,"")+".svgaproj",api=window.pywebview?.api;
@@ -2291,22 +2491,63 @@ async function loadAnimatorProject(file){
    currentSaveName=typeof project.filename==="string"?project.filename:"edited_artwork.svg";
    currentSvgSourcePath=file.sourcePath||"";
    if(!animatorEnabled)setView("animator");
-   if(!readAnimatorRig())return;
+   const hasRig=editorElements(svg,'circle.pivot[connection]').some(pivot=>pivot.getAttribute("connection").trim()!=="center")||
+     editorElements(svg,".pivot-center").length>0;
+   const rigLoaded=hasRig&&readAnimatorRig(),rigError=hasRig&&!rigLoaded?$("animatorStatus").textContent:"";
+   animatorBaseSvg=project.sourceSvg;
    if(animatorCenter&&project.centerOffset){
      animatorCenter.offset={x:Number(project.centerOffset.x)||0,y:Number(project.centerOffset.y)||0};
    }
-   animatorFrames=project.frames.map(frame=>({angles:{...(frame?.angles||{})},scales:cloneAnimatorScales(frame?.scales)}));
+   animatorFrames=project.frames.map(frame=>({angles:{...(frame?.angles||{})},scales:cloneAnimatorScales(frame?.scales),translations:{...(frame?.translations||{})}}));
    $("animatorFps").value=String(Math.max(1,Math.min(60,Number(project.fps)||8)));
    animatorFrameIndex=Number.isInteger(project.frameIndex)&&project.frameIndex>=0&&project.frameIndex<animatorFrames.length?project.frameIndex:-1;
    if(project.pose&&typeof project.pose==="object")applyAnimatorAngles(project.pose);
    else if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex])applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
    if(project.scales&&typeof project.scales==="object")applyAnimatorScales(project.scales);
    else if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex])applyAnimatorScales(animatorFrames[animatorFrameIndex].scales);
-   renderAnimatorFrames();resetAnimatorHistory();scheduleSessionSave();animatorStatus(`Loaded project with ${animatorFrames.length} frame(s).`);
+   if(project.translations&&typeof project.translations==="object")applyAnimatorTranslations(project.translations);
+   else if(animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex])applyAnimatorTranslations(animatorFrames[animatorFrameIndex].translations);
+   renderAnimatorFrames();resetAnimatorHistory();scheduleSessionSave();
+   animatorStatus(`Loaded project with ${animatorFrames.length} frame(s)${
+     rigLoaded?"":hasRig?`; joint controls unavailable: ${rigError}`:"; read pivots to enable joint controls"
+   }.`,hasRig&&!rigLoaded);
  }catch(error){animatorStatus(`Could not load project: ${error.message||String(error)}`,true)}
 }
 function animatorPointerDown(event){
- if(!animatorEnabled||!animatorRig.length||event.button!==0)return;
+ if(!animatorEnabled||event.button!==0)return;
+ if(event.target.closest?.("[data-editor-overlay],[data-editor-external-visual]"))return;
+ const precise=event.ctrlKey||event.metaKey;
+ const directSelectedHit=animatorRig.length&&!precise
+   ?selected.find(element=>element===event.target||element.contains(event.target))
+   :null;
+ if(!animatorRig.length||precise||event.shiftKey||directSelectedHit){
+   let target=precise?preciseSelectionElement(event.target):directSelectedHit||preferredSelectionElement(event.target);
+   if(target&&svg?.contains(target)&&!target.hasAttribute("data-editor-wrapper"))target=animatorWrapperFor(target);
+   else if(!target)target=event.target.closest?.("[data-editor-key]");
+   if(!target)return;
+   const selectedHit=selected.find(element=>element===target||element.contains(event.target));
+   if(precise){
+     const wasSelected=selected.includes(target)||!!selectedHit;
+     select(selectedHit||target,{additive:true,toggle:true});
+     if(wasSelected)return;
+   }else if(selectedHit)target=selectedHit;
+   else select(target,{additive:event.shiftKey});
+   if(!animatorHistory.length)resetAnimatorHistory();
+   buildTree();
+   const items=topSelectedWrappers().map(wrapper=>{
+     const element=wrapper.firstElementChild;
+     if(!element)return null;
+     const tx=animatorRig.length?Number(wrapper.dataset.animatorTx)||0:Number(wrapper.dataset.tx)||0;
+     const ty=animatorRig.length?Number(wrapper.dataset.animatorTy)||0:Number(wrapper.dataset.ty)||0;
+     const start=animatorRig.length?userPointAt(event.clientX,event.clientY):parentPoint(element,event.clientX,event.clientY);
+     return{element,tx,ty,start};
+   }).filter(Boolean);
+   if(!items.length)return;
+   event.preventDefault();
+   animatorDrag={type:"translate",items,moved:false};
+   event.currentTarget.setPointerCapture?.(event.pointerId);
+   return;
+ }
  if(animatorCenter&&event.target.closest?.("[data-animator-center-handle]")){
    event.preventDefault();selectAnimatorCenter();
    const point=userPointAt(event.clientX,event.clientY);
@@ -2352,6 +2593,24 @@ function animatorBoneForTarget(target){
 }
 function animatorPointerMove(event){
  if(!animatorDrag)return;
+ if(animatorDrag.type==="translate"){
+   const translations=currentAnimatorTranslations();
+   animatorDrag.items.forEach(item=>{
+     const point=animatorRig.length?userPointAt(event.clientX,event.clientY):parentPoint(item.element,event.clientX,event.clientY);
+     const wrapper=wrapperOf(item.element);
+     const tx=item.tx+point.x-item.start.x,ty=item.ty+point.y-item.start.y;
+     if(Math.hypot(tx-item.tx,ty-item.ty)>.001)animatorDrag.moved=true;
+     if(animatorRig.length){
+       translations[wrapper.getAttribute("data-editor-wrapper")]={x:normalizeTransformValue(tx),y:normalizeTransformValue(ty)};
+     }else{
+       wrapper.dataset.tx=String(normalizeTransformValue(tx));wrapper.dataset.ty=String(normalizeTransformValue(ty));
+       wrapper.dataset.animatorTx=wrapper.dataset.tx;wrapper.dataset.animatorTy=wrapper.dataset.ty;
+       renderTransform(item.element);
+     }
+   });
+   if(animatorRig.length)applyAnimatorTranslations(translations);
+   return;
+ }
  if(animatorDrag.type==="center"){
    const point=userPointAt(event.clientX,event.clientY);
    const next={x:animatorDrag.offset.x+point.x-animatorDrag.startPoint.x,y:animatorDrag.offset.y+point.y-animatorDrag.startPoint.y};
@@ -2375,7 +2634,13 @@ function animatorPointerMove(event){
  changeAnimatorAngle(nextAngle,{record:false});
 }
 function animatorPointerUp(){
- if(animatorDrag?.moved)recordAnimatorHistory();
+ if(animatorDrag?.moved){
+   if(animatorDrag.type==="translate"&&animatorFrameIndex>=0&&animatorFrames[animatorFrameIndex]){
+     animatorFrames[animatorFrameIndex].translations=currentAnimatorTranslations();
+     renderAnimatorFrames();
+   }
+   recordAnimatorHistory();scheduleSessionSave();
+ }
  animatorDrag=null;
 }
 $("animatorRig").addEventListener("click",()=>readAnimatorRig());
@@ -2398,7 +2663,11 @@ $("animatorNext").addEventListener("click",()=>selectAnimatorFrame((animatorFram
 $("animatorDuplicateFrame").addEventListener("click",()=>{
  if(animatorFrameIndex<0)return;
  if(animatorPlayback)stopAnimatorPlayback();
- animatorFrames.splice(animatorFrameIndex+1,0,{angles:{...animatorFrames[animatorFrameIndex].angles},scales:cloneAnimatorScales(animatorFrames[animatorFrameIndex].scales)});
+ animatorFrames.splice(animatorFrameIndex+1,0,{
+   angles:{...animatorFrames[animatorFrameIndex].angles},
+   scales:cloneAnimatorScales(animatorFrames[animatorFrameIndex].scales),
+   translations:{...(animatorFrames[animatorFrameIndex].translations||{})}
+ });
  selectAnimatorFrame(animatorFrameIndex+1);
  recordAnimatorHistory();
 });
@@ -2410,6 +2679,7 @@ $("animatorDeleteFrame").addEventListener("click",()=>{
  if(animatorFrameIndex>=0){
    applyAnimatorAngles(animatorFrames[animatorFrameIndex].angles);
    applyAnimatorScales(animatorFrames[animatorFrameIndex].scales);
+   applyAnimatorTranslations(animatorFrames[animatorFrameIndex].translations);
  }
  renderAnimatorFrames();recordAnimatorHistory();scheduleSessionSave();
 });
@@ -2511,13 +2781,16 @@ function flushSessionSave(){
    animationsStopped:svgAnimationsStopped,
    imageConversionStrategy:imageConversionStrategy(),
    roundTransformNumbers,
-   animator:animatorEnabled?{
-     frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)})),
+   integerNumbers,
+   animator:animatorBaseSvg||animatorFrames.length||animatorRig.length?{
+     sourceSvg:animatorBaseSvg,
+     frames:animatorFrames.map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales),translations:{...(frame.translations||{})}})),
      frameIndex:animatorFrameIndex,
      selectedId:animatorSelectedId,
      fps:Number($("animatorFps").value)||8,
      pose:currentAnimatorPose(),
      scales:currentAnimatorScales(),
+     translations:currentAnimatorTranslations(),
      tool:animatorTool,
      centerOffset:animatorCenter?{...animatorCenter.offset}:null
    }:null
@@ -2539,12 +2812,23 @@ async function initializeSession(){
      const value=localStorage.getItem("roundTransformNumbers");
      if(value==="true"||value==="false")localRoundPreference=value==="true";
    }catch(error){console.warn("Could not read the round numbers preference:",error)}
+   let localIntegerPreference=null;
+   try{
+     const value=localStorage.getItem("integerNumbers");
+     if(value==="true"||value==="false")localIntegerPreference=value==="true";
+   }catch(error){console.warn("Could not read the integer preference:",error)}
    let desktopRoundPreference=null;
    const roundSettingsApi=window.pywebview?.api;
    if(typeof roundSettingsApi?.get_round_transform_numbers==="function"){
      const result=await roundSettingsApi.get_round_transform_numbers();
      if(result?.error)throw new Error(result.error);
      if(typeof result?.enabled==="boolean"&&result.configured!==false)desktopRoundPreference=result.enabled;
+   }
+   let desktopIntegerPreference=null;
+   if(typeof roundSettingsApi?.get_integer_numbers==="function"){
+     const result=await roundSettingsApi.get_integer_numbers();
+     if(result?.error)throw new Error(result.error);
+     if(typeof result?.enabled==="boolean"&&result.configured!==false)desktopIntegerPreference=result.enabled;
    }
    if(!roundTransformNumbersChangedByUser){
      const savedRoundPreference=desktopRoundPreference??localRoundPreference??
@@ -2557,6 +2841,21 @@ async function initializeSession(){
        persistRoundTransformNumbers(roundTransformNumbers).catch(error=>{
          console.warn("Could not persist the restored round numbers preference:",error);
          $("codeStatus").textContent=`Could not persist Round numbers setting: ${error.message}`;
+       });
+     }
+   }
+   if(!integerNumbersChangedByUser){
+     integerNumbers=desktopIntegerPreference??localIntegerPreference??
+       (typeof session?.integerNumbers==="boolean"?session.integerNumbers:false);
+     integerNumbersPreferenceLoaded=desktopIntegerPreference!==null||localIntegerPreference!==null;
+     if(integerNumbers)roundTransformNumbers=false;
+     $("integerNumbers").checked=integerNumbers;
+     $("roundTransformNumbers").checked=roundTransformNumbers;
+     if(!integerNumbersPreferenceLoaded){
+       integerNumbersPreferenceLoaded=true;
+       persistIntegerNumbers(integerNumbers).catch(error=>{
+         console.warn("Could not persist the restored integer preference:",error);
+         $("codeStatus").textContent=`Could not persist Integer setting: ${error.message}`;
        });
      }
    }
@@ -2623,28 +2922,37 @@ async function initializeSession(){
      updateAnimationStopButton();
      updateViewLayout();
      if(codeDirty)scheduleCodeHighlight();
-     if(animatorEnabled&&session.animator){
-       readAnimatorRig({saveBase:false});
+     if(session.animator){
        const savedAnimator=session.animator;
-       if(Array.isArray(savedAnimator.frames)){
-         animatorFrames=savedAnimator.frames.filter(frame=>frame&&frame.angles&&typeof frame.angles==="object")
-           .map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales)}));
-       }
+       const savedBaseSvg=typeof savedAnimator.sourceSvg==="string"&&savedAnimator.sourceSvg?savedAnimator.sourceSvg:session.svg;
+       const restoredFrames=Array.isArray(savedAnimator.frames)
+         ?savedAnimator.frames.filter(frame=>frame&&frame.angles&&typeof frame.angles==="object")
+           .map(frame=>({angles:{...frame.angles},scales:cloneAnimatorScales(frame.scales),translations:{...(frame.translations||{})}}))
+         :[];
+       animatorBaseSvg=savedBaseSvg;
+       animatorFrames=restoredFrames;
        $("animatorFps").value=String(Math.max(1,Math.min(60,Number(savedAnimator.fps)||8)));
        animatorSelectedId=typeof savedAnimator.selectedId==="string"?savedAnimator.selectedId:"";
-       if(savedAnimator.pose&&typeof savedAnimator.pose==="object"){
-         animatorRig.forEach(bone=>{bone.angle=normalizeAngle(Number(savedAnimator.pose[bone.key]??savedAnimator.pose[bone.childId])||0)});
-         applyAnimatorPose();
-       }
-       if(savedAnimator.scales&&typeof savedAnimator.scales==="object")applyAnimatorScales(savedAnimator.scales);
        if(savedAnimator.tool==="resize"||savedAnimator.tool==="rotate")setAnimatorTool(savedAnimator.tool);
-       animatorFrameIndex=Number.isInteger(savedAnimator.frameIndex)?savedAnimator.frameIndex:-1;
-       if(animatorCenter&&session.animator.centerOffset){
-         animatorCenter.offset={x:Number(session.animator.centerOffset.x)||0,y:Number(session.animator.centerOffset.y)||0};
+       animatorFrameIndex=Number.isInteger(savedAnimator.frameIndex)&&savedAnimator.frameIndex>=0&&savedAnimator.frameIndex<restoredFrames.length
+         ?savedAnimator.frameIndex:-1;
+       if(animatorEnabled){
+         readAnimatorRig({saveBase:false});
+         animatorFrames=restoredFrames;animatorBaseSvg=savedBaseSvg;
+         if(savedAnimator.pose&&typeof savedAnimator.pose==="object"){
+           animatorRig.forEach(bone=>{bone.angle=normalizeAngle(Number(savedAnimator.pose[bone.key]??savedAnimator.pose[bone.childId])||0)});
+           applyAnimatorPose();
+         }
+         if(savedAnimator.scales&&typeof savedAnimator.scales==="object")applyAnimatorScales(savedAnimator.scales);
+         if(savedAnimator.translations&&typeof savedAnimator.translations==="object")applyAnimatorTranslations(savedAnimator.translations);
+         if(animatorCenter&&savedAnimator.centerOffset){
+           animatorCenter.offset={x:Number(savedAnimator.centerOffset.x)||0,y:Number(savedAnimator.centerOffset.y)||0};
+         }
+         renderAnimatorTree();
+         if(animatorSelectedId===ANIMATOR_CENTER_ID)selectAnimatorCenter();
+         else selectAnimatorBone(animatorSelectedId);
        }
-       renderAnimatorTree();renderAnimatorFrames();
-       if(animatorSelectedId===ANIMATOR_CENTER_ID)selectAnimatorCenter();
-       else selectAnimatorBone(animatorSelectedId);
+       renderAnimatorFrames();
        resetAnimatorHistory();
      }
    }else{
@@ -2699,20 +3007,25 @@ function restoreCodeEdit(direction){
 }
 function updateViewLayout(focusCode=false){
  const main=document.querySelector("main");
- $("visualView").hidden=!visualEnabled;$("codeView").hidden=!codeEnabled;
- const bv=$("builderView");if(bv)bv.hidden=!builderEnabled;
- const av=$("animatorView");if(av)av.hidden=!animatorEnabled;
+ $("visualView").hidden=toolsEnabled||!visualEnabled;$("codeView").hidden=toolsEnabled||!codeEnabled;
+ const bv=$("builderView");if(bv)bv.hidden=toolsEnabled||!builderEnabled;
+ const av=$("animatorView");if(av)av.hidden=toolsEnabled||!animatorEnabled;
+ const tv=$("toolsView");if(tv)tv.hidden=!toolsEnabled;
+ $("editorFileActions").hidden=toolsEnabled;
  $("animatorCanvas").classList.toggle("show-pivots",$("animatorShowPivots").checked);
- $("visualTab").classList.toggle("active",visualEnabled);$("codeTab").classList.toggle("active",codeEnabled);
+ $("visualTab").classList.toggle("active",!toolsEnabled&&visualEnabled);$("codeTab").classList.toggle("active",!toolsEnabled&&codeEnabled);
  const bt=$("builderTab");if(bt)bt.classList.toggle("active",builderEnabled);
  const at=$("animatorTab");if(at)at.classList.toggle("active",animatorEnabled);
- $("visualTab").setAttribute("aria-pressed",String(visualEnabled));$("codeTab").setAttribute("aria-pressed",String(codeEnabled));
- if(bt)bt.setAttribute("aria-pressed",String(builderEnabled));
- if(at)at.setAttribute("aria-pressed",String(animatorEnabled));
+ const tt=$("toolsTab");if(tt)tt.classList.toggle("active",toolsEnabled);
+ $("visualTab").setAttribute("aria-pressed",String(!toolsEnabled&&visualEnabled));$("codeTab").setAttribute("aria-pressed",String(!toolsEnabled&&codeEnabled));
+ if(bt){bt.classList.toggle("active",!toolsEnabled&&builderEnabled);bt.setAttribute("aria-pressed",String(!toolsEnabled&&builderEnabled))}
+ if(at){at.classList.toggle("active",!toolsEnabled&&animatorEnabled);at.setAttribute("aria-pressed",String(!toolsEnabled&&animatorEnabled))}
+ if(tt)tt.setAttribute("aria-pressed",String(toolsEnabled));
  const hasLeft = visualEnabled||builderEnabled||animatorEnabled;
- main.classList.toggle("split-view",hasLeft&&codeEnabled);main.classList.toggle("single-view",!(hasLeft&&codeEnabled));
- main.classList.toggle("split-builder-code",builderEnabled&&codeEnabled);
- main.classList.toggle("split-animator-code",animatorEnabled&&codeEnabled);
+ main.classList.toggle("tools-mode",toolsEnabled);
+ main.classList.toggle("split-view",!toolsEnabled&&hasLeft&&codeEnabled);main.classList.toggle("single-view",toolsEnabled||!(hasLeft&&codeEnabled));
+ main.classList.toggle("split-builder-code",!toolsEnabled&&builderEnabled&&codeEnabled);
+ main.classList.toggle("split-animator-code",!toolsEnabled&&animatorEnabled&&codeEnabled);
  if(focusCode&&codeEnabled)$("codeEditor").focus();
  scheduleSessionSave();
 }
@@ -2724,6 +3037,17 @@ function syncCodeFromVisual(){
  scheduleCodeHighlight();
 }
 async function setView(view){
+ if(view==="tools"){
+   toolsEnabled=true;
+   updateViewLayout(false);
+   return;
+ }
+ if(toolsEnabled){
+   const activeView=visualEnabled?"visual":builderEnabled?"builder":animatorEnabled?"animator":"code";
+   toolsEnabled=false;
+   updateViewLayout(false);
+   if(view===activeView)return;
+ }
  if(view==="visual"){
    const enabling=!visualEnabled;
    if(!enabling){
@@ -2758,6 +3082,21 @@ async function setView(view){
      animatorEnabled=false;
    }else{
      animatorEnabled=true;visualEnabled=false;builderEnabled=false;
+     if(svg&&!animatorBaseSvg)animatorBaseSvg=serializeAnimatorBaseSvg();
+     if(svg&&!animatorRig.length&&animatorFrames.some(frame=>Object.keys(frame.angles||{}).length)){
+       const savedFrames=animatorFrames;
+       const savedIndex=animatorFrameIndex;
+       const savedBaseSvg=animatorBaseSvg;
+       const rigLoaded=readAnimatorRig();
+       const readBaseSvg=animatorBaseSvg;
+       animatorFrames=savedFrames;animatorFrameIndex=savedIndex;
+       animatorBaseSvg=rigLoaded?readBaseSvg:savedBaseSvg||readBaseSvg;
+       if(rigLoaded&&savedIndex>=0&&savedIndex<animatorFrames.length){
+         const frame=animatorFrames[savedIndex];
+         applyAnimatorAngles(frame.angles);applyAnimatorScales(frame.scales);applyAnimatorTranslations(frame.translations);
+       }
+     }
+     if(svg&&!animatorHistory.length)resetAnimatorHistory();
      if(svg){$("canvas").replaceChildren();$("bldCanvas").replaceChildren();$("animatorCanvas").replaceChildren(svg);refreshViewBoxOverlay()}
      if(codeEnabled&&!codeDirty)syncCodeFromVisual();
    }
@@ -2804,6 +3143,7 @@ async function applyCode(){
 $("visualTab").onclick=()=>setView("visual");$("codeTab").onclick=()=>setView("code");
 const _bldTab=$("builderTab");if(_bldTab)_bldTab.onclick=()=>setView("builder");
 const _animatorTab=$("animatorTab");if(_animatorTab)_animatorTab.onclick=()=>setView("animator");
+$("toolsTab").onclick=()=>setView("tools");
 updateViewLayout();renderCodeHighlight();
 initializeSession().catch(error=>{
  console.error("Could not initialize the editing session:",error);
@@ -3401,10 +3741,14 @@ $("pixelizeColorTolerance").addEventListener("input",event=>{
  $("pixelizeColorToleranceOut").textContent=event.target.value;
 });
 
-async function simplifySvg(){
- const button=$("simplifyButton"),status=$("bldStatus");
- if(!svg){status.textContent="Load an SVG before using Simplify.";return}
- button.disabled=true;status.textContent="Simplifying SVG…";
+async function simplifySvg({root=svg,detached=false}={}){
+ const button=detached?null:$("simplifyButton"),status=detached?null:$("bldStatus");
+ if(!root){
+   if(detached)throw new Error("Load an SVG before using Simplify.");
+   status.textContent="Load an SVG before using Simplify.";return null;
+ }
+ if(button)button.disabled=true;
+ if(status)status.textContent="Simplifying SVG…";
  await new Promise(resolve=>setTimeout(resolve,0));
  try{
    const allowedWrapperAttributes=new Set(["data-editor-wrapper","data-editor-key","data-tx","data-ty","data-angle","data-sx","data-sy","data-base-transform","data-label","class"]);
@@ -3423,7 +3767,7 @@ async function simplifySvg(){
    const groupAnimationOf=child=>
      child.namespaceURI===NS&&["animate","animateTransform","animateMotion","set"].includes(child.localName)&&
      !child.hasAttribute("href")&&!child.hasAttributeNS("http://www.w3.org/1999/xlink","href");
-   const candidateGroups=editorElements(svg,"g").filter(group=>
+   const candidateGroups=editorElements(root,"g").filter(group=>
      !group.querySelector("[data-editor-external-visual]")&&
      !group.hasAttribute("data-editor-wrapper")&&group.children.length>0&&
      [...group.children].some(child=>rectangleOf(child)?.localName==="rect")&&
@@ -3466,7 +3810,7 @@ async function simplifySvg(){
    }
    if(rectangleCount>50000)throw new Error("This SVG has too many rectangles to simplify safely.");
 
-   for(const styleElement of editorElements(svg,"style")){
+   for(const styleElement of editorElements(root,"style")){
      let rules;
      try{rules=styleElement.sheet?.cssRules}
      catch(error){throw new Error(`Simplify could not inspect embedded CSS: ${error.message}`)}
@@ -3619,7 +3963,8 @@ async function simplifySvg(){
      }
      outputs.set(group,paths);
    }
-   const beforeLength=serializeSvg().length;
+   const sourceLength=()=>root===svg?serializeSvg().length:new XMLSerializer().serializeToString(root).length;
+   const beforeLength=sourceLength();
    outputs.forEach((paths,group)=>{
      let insertedPaths=false;
      const children=[...group.childNodes].flatMap(child=>{
@@ -3629,26 +3974,152 @@ async function simplifySvg(){
      });
      group.replaceChildren(...children);
    });
-   svg.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
-   selected=[];treeSelectionAnchor=null;
-   prepareDrawableElements(svg);
-   buildTree();refreshViewBoxOverlay();saveHistory();
-   const afterLength=serializeSvg().length;
+   root.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
+   if(!detached){
+     selected=[];treeSelectionAnchor=null;
+     prepareDrawableElements(root);
+     buildTree();refreshViewBoxOverlay();saveHistory();
+   }
+   const afterLength=sourceLength();
    if(afterLength>=beforeLength){
+     if(detached)throw new Error("Simplify made no size reduction; the SVG was left unchanged.");
      undo();
      status.textContent="Simplify made no size reduction; the SVG was left unchanged.";
-     return;
+     return null;
    }
    const reduction=Math.round((1-afterLength/beforeLength)*100);
    const pathCount=[...outputs.values()].reduce((total,paths)=>total+paths.length,0);
-   status.textContent=`Simplified: ${rectangleCount} rectangles in ${outputs.size} groups to ${pathCount} paths (${reduction}% fewer characters; ${beforeLength.toLocaleString()} → ${afterLength.toLocaleString()}).`;
+   const message=`Simplified: ${rectangleCount} rectangles in ${outputs.size} groups to ${pathCount} paths (${reduction}% fewer characters; ${beforeLength.toLocaleString()} → ${afterLength.toLocaleString()}).`;
+   if(status)status.textContent=message;
+   return {source:new XMLSerializer().serializeToString(root),message};
  }catch(error){
+   if(detached)throw error;
    status.textContent=`Simplify failed: ${error.message}`;
+   return null;
  }finally{
-   button.disabled=!svg;
+   if(button)button.disabled=!svg;
  }
 }
-$("simplifyButton").addEventListener("click",simplifySvg);
+$("simplifyButton").addEventListener("click",()=>simplifySvg());
+
+let activeToolsConversion=null;
+async function convertMultipleImages(fromFolder=false){
+ const button=$("convertMultipleImages"),folderButton=$("convertImageFolder");
+ const cancelButton=$("cancelToolsConversion");
+ const status=$("toolsStatus"),results=$("toolsResults");
+ const api=window.pywebview?.api;
+ if(activeToolsConversion)return;
+ results.replaceChildren();
+ if(typeof api?.vectorize_image!=="function"||typeof api?.save_svg_to_output!=="function"||
+    (fromFolder
+      ?typeof api?.open_tools_folder!=="function"||typeof api?.read_tool_image!=="function"
+      :typeof api?.open_files!=="function")){
+   status.textContent="Batch conversion requires the desktop app.";
+   return;
+ }
+ const run={cancelled:false};
+ activeToolsConversion=run;
+ button.disabled=true;folderButton.disabled=true;
+ cancelButton.hidden=false;cancelButton.disabled=false;cancelButton.textContent="Cancel";
+ try{
+   status.textContent=fromFolder?"Choose a folder containing images.":"Choose the images to convert.";
+   const selection=fromFolder?await api.open_tools_folder():await api.open_files("tools");
+   if(selection?.error)throw new Error(selection.error);
+   if(selection?.cancelled||run.cancelled){
+     if(run.cancelled)status.textContent="Canceled before conversion.";
+     return;
+   }
+   if(!Array.isArray(selection?.files)){
+     throw new Error("The file picker returned an invalid image list.");
+   }
+   if(!selection.files.length){
+     status.textContent=fromFolder?"No supported images were found in the selected folder.":"No images were selected.";
+     for(const message of selection.errors||[]){
+       const item=document.createElement("li");item.className="tools-failure";item.textContent=message;
+       results.appendChild(item);
+     }
+     return;
+   }
+   if(selection.files.some(file=>typeof file?.name!=="string"||
+      (fromFolder&&(typeof file.source_path!=="string"||typeof file.relative_path!=="string")))){
+     throw new Error("The file picker returned an invalid image entry.");
+   }
+   const files=selection.files,simplify=$("toolsSimplify").checked,format=$("toolsFormat").checked;
+   const imageMode=imageConversionStrategy();
+   let savedCount=0;
+   for(const message of selection.errors||[]){
+     const item=document.createElement("li");item.className="tools-failure";item.textContent=message;
+     results.appendChild(item);
+   }
+   status.textContent=`Converting ${files.length} image(s)…`;
+   for(let index=0;index<files.length;index++){
+     if(run.cancelled)break;
+     const file=files[index];
+     try{
+       const extension=String(file.name||"").split(".").pop().toLowerCase();
+       if(!["png","jpg","jpeg","webp","bmp","tif","tiff"].includes(extension)){
+         throw new Error("Unsupported image format.");
+       }
+       const image=fromFolder?await api.read_tool_image(file.source_path):{data:file.data};
+       if(run.cancelled)break;
+       if(image?.error)throw new Error(image.error);
+       if(typeof image?.data!=="string"||!image.data){
+         throw new Error("The selected image data is missing.");
+       }
+       const converted=await api.vectorize_image(image.data,file.name,imageMode);
+       if(run.cancelled)break;
+       if(!converted?.svg)throw new Error(converted?.error||"The converter did not return an SVG.");
+       let source=converted.svg;
+       if(simplify){
+         const parsed=new DOMParser().parseFromString(source,"image/svg+xml");
+         if(parsed.documentElement?.localName==="parsererror"||parsed.documentElement?.localName!=="svg"){
+           throw new Error("The converter returned an invalid SVG for simplification.");
+         }
+         const simplified=await simplifySvg({root:parsed.documentElement,detached:true});
+         if(run.cancelled)break;
+         source=simplified.source;
+       }
+       if(run.cancelled)break;
+       if(format)source=formatSvgSource(source);
+       const relativePath=fromFolder
+         ?[selection.folder_name,file.relative_path].filter(Boolean).join("/")
+         :"";
+       const output=await api.save_svg_to_output(source,file.name,relativePath);
+       if(run.cancelled)break;
+       if(!output?.saved)throw new Error(output?.error||"The SVG could not be saved.");
+       savedCount++;
+       const item=document.createElement("li");
+       item.textContent=`${fromFolder?file.relative_path:file.name} → ${output.path}`;
+       results.appendChild(item);
+     }catch(error){
+       if(run.cancelled)break;
+       const item=document.createElement("li");
+       item.className="tools-failure";
+       item.textContent=`${file.name||`Image ${index+1}`}: ${error?.message||String(error)}`;
+       results.appendChild(item);
+     }
+     status.textContent=`Processed ${index+1} of ${files.length} image(s); ${savedCount} saved to out/.`;
+   }
+   status.textContent=run.cancelled
+     ?`Canceled: ${savedCount} of ${files.length} SVG(s) saved to out/.`
+     :`Finished: ${savedCount} of ${files.length} SVG(s) saved to out/.`;
+ }catch(error){
+   status.textContent=error?.message||String(error);
+ }finally{
+   activeToolsConversion=null;
+   button.disabled=false;folderButton.disabled=false;
+   cancelButton.hidden=true;cancelButton.disabled=false;cancelButton.textContent="Cancel";
+ }
+}
+$("convertMultipleImages").addEventListener("click",()=>convertMultipleImages(false));
+$("convertImageFolder").addEventListener("click",()=>convertMultipleImages(true));
+$("cancelToolsConversion").addEventListener("click",()=>{
+ if(!activeToolsConversion)return;
+ activeToolsConversion.cancelled=true;
+ $("cancelToolsConversion").disabled=true;
+ $("cancelToolsConversion").textContent="Canceling…";
+ $("toolsStatus").textContent="Canceling after the current operation…";
+});
 
 // Builder wiring
 document.querySelectorAll('[data-shape]').forEach(btn=>{

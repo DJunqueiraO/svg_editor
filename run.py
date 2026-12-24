@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from pathlib import PurePosixPath, PureWindowsPath
 import sys
 from urllib.parse import unquote, urlsplit
 
@@ -27,7 +28,10 @@ class EditorApi:
         self.image_conversion_strategy = "vectorized"
         self.round_transform_numbers = False
         self.round_transform_numbers_configured = False
+        self.integer_numbers = False
+        self.integer_numbers_configured = False
         self.svg_reference_sources = set()
+        self.tool_image_files = set()
         self.settings_file = self._settings_file()
         self._load_settings()
 
@@ -65,6 +69,9 @@ class EditorApi:
         if isinstance(settings.get("round_transform_numbers"), bool):
             self.round_transform_numbers = settings["round_transform_numbers"]
             self.round_transform_numbers_configured = True
+        if isinstance(settings.get("integer_numbers"), bool):
+            self.integer_numbers = settings["integer_numbers"]
+            self.integer_numbers_configured = True
 
     def _save_settings(self):
         try:
@@ -77,6 +84,8 @@ class EditorApi:
             settings["image_conversion_strategy"] = self.image_conversion_strategy
             if self.round_transform_numbers_configured:
                 settings["round_transform_numbers"] = self.round_transform_numbers
+            if self.integer_numbers_configured:
+                settings["integer_numbers"] = self.integer_numbers
             self.settings_file.write_text(
                 json.dumps(settings, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -133,6 +142,23 @@ class EditorApi:
         if not self._save_settings():
             return {"error": "Could not save the round numbers setting."}
         return self.get_round_transform_numbers()
+
+    def get_integer_numbers(self):
+        """Return the persisted integer rounding preference."""
+        return {
+            "enabled": self.integer_numbers,
+            "configured": self.integer_numbers_configured,
+        }
+
+    def set_integer_numbers(self, enabled):
+        """Persist the integer rounding preference."""
+        if not isinstance(enabled, bool):
+            return {"error": "The integer setting must be a boolean."}
+        self.integer_numbers = enabled
+        self.integer_numbers_configured = True
+        if not self._save_settings():
+            return {"error": "Could not save the integer setting."}
+        return self.get_integer_numbers()
 
     def get_session_state(self):
         """Return the saved editing session when session continuation is enabled."""
@@ -288,16 +314,19 @@ class EditorApi:
 
     def open_files(self, purpose="load"):
         """Open a native file picker and return the selected files to the frontend."""
-        if purpose not in {"load", "import"}:
+        if purpose not in {"load", "import", "tools"}:
             return {"error": "Invalid file-picker purpose."}
 
+        directory_purpose = "import" if purpose == "tools" else purpose
         dialog_options = {
-            "allow_multiple": purpose == "import",
+            "allow_multiple": purpose != "load",
             "file_types": (
+                "Raster images (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff)",
+            ) if purpose == "tools" else (
                 "SVG or image (*.svg;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff)",
             ),
         }
-        directory = self.last_directories[purpose]
+        directory = self.last_directories[directory_purpose]
         if directory and directory.is_dir():
             dialog_options["directory"] = str(directory)
         files = self.window.create_file_dialog(webview.FileDialog.OPEN, **dialog_options)
@@ -311,7 +340,7 @@ class EditorApi:
             return {"cancelled": True}
 
         selected = [Path(path) for path in paths]
-        self._remember_directory(purpose, selected[0].parent)
+        self._remember_directory(directory_purpose, selected[0].parent)
         self.svg_reference_sources.update(
             path.resolve() for path in selected if path.suffix.lower() == ".svg"
         )
@@ -327,6 +356,130 @@ class EditorApi:
         except OSError as exc:
             return {"error": f"Could not read the selected file: {exc}"}
         return {"files": entries}
+
+    def open_tools_folder(self):
+        """Select a folder and list raster images beneath it without loading them all at once."""
+        directory = self.last_directories["import"]
+        dialog_options = {}
+        if directory and directory.is_dir():
+            dialog_options["directory"] = str(directory)
+        folders = self.window.create_file_dialog(webview.FileDialog.FOLDER, **dialog_options)
+        if not folders:
+            return {"cancelled": True}
+
+        chosen = folders[0] if isinstance(folders, (list, tuple)) else folders
+        try:
+            root = Path(chosen).resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            return {"error": f"Could not open the selected folder: {exc}"}
+        if not root.is_dir():
+            return {"error": "The selected path is not a folder."}
+        self._remember_directory("import", root)
+
+        image_extensions = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+        entries = []
+        failures = []
+
+        def walk_error(error):
+            failures.append(f"Could not inspect {error.filename}: {error.strerror}")
+
+        for current, directories, filenames in os.walk(root, followlinks=False, onerror=walk_error):
+            directories[:] = sorted(
+                name for name in directories
+                if not (Path(current) / name).is_symlink()
+            )
+            for filename in filenames:
+                path = Path(current) / filename
+                if path.suffix.lower() not in image_extensions or path.is_symlink():
+                    continue
+                try:
+                    resolved = path.resolve(strict=True)
+                    relative_path = resolved.relative_to(root).as_posix()
+                    if not resolved.is_file():
+                        continue
+                except (OSError, ValueError) as exc:
+                    failures.append(f"Could not inspect {path}: {exc}")
+                    continue
+                self.tool_image_files.add(resolved)
+                entries.append({
+                    "name": resolved.name,
+                    "relative_path": relative_path,
+                    "source_path": str(resolved),
+                })
+        entries.sort(key=lambda entry: entry["relative_path"].casefold())
+        return {
+            "files": entries,
+            "folder_name": root.name,
+            "errors": failures,
+        }
+
+    def read_tool_image(self, source_path):
+        """Read a raster image only if it was found beneath a folder selected in Tools."""
+        if not isinstance(source_path, str):
+            return {"error": "Invalid selected image path."}
+        try:
+            path = Path(source_path).resolve(strict=True)
+            if path not in self.tool_image_files or not path.is_file():
+                return {"error": "The image was not selected from a Tools folder."}
+            if path.stat().st_size > 32 * 1024 * 1024:
+                return {"error": "The image exceeds the 32 MB limit."}
+            data = base64.b64encode(path.read_bytes()).decode("ascii")
+        except OSError as exc:
+            return {"error": f"Could not read the selected image: {exc}"}
+        return {"data": data}
+
+    def save_svg_to_output(self, content="", suggested_name=DEFAULT_NAME, relative_path=""):
+        """Save an SVG into the application's out directory without overwriting files."""
+        if not isinstance(content, str) or not content.strip():
+            return {"saved": False, "error": "There is no SVG to save."}
+        if len(content.encode("utf-8")) > 64 * 1024 * 1024:
+            return {"saved": False, "error": "The SVG exceeds the 64 MB output limit."}
+        if not isinstance(suggested_name, str) or not isinstance(relative_path, str):
+            return {"saved": False, "error": "Invalid output filename."}
+
+        requested_path = relative_path.strip() or suggested_name
+        normalized_path = requested_path.replace("\\", "/")
+        safe_path = PurePosixPath(normalized_path)
+        if (
+            not normalized_path.strip()
+            or safe_path.is_absolute()
+            or PureWindowsPath(normalized_path).drive
+            or not safe_path.parts
+            or any(part in {"", ".", ".."} for part in safe_path.parts)
+        ):
+            return {"saved": False, "error": "Invalid output filename."}
+        output_relative_path = safe_path.with_suffix(".svg")
+        stem = output_relative_path.stem or "converted_image"
+        output_directory = (
+            Path(sys.executable).resolve().parent / "out"
+            if getattr(sys, "frozen", False)
+            else APP_DIR / "out"
+        )
+        try:
+            output_root = output_directory.resolve()
+            output_root.mkdir(parents=True, exist_ok=True)
+            target_directory = output_root
+            for part in output_relative_path.parts[:-1]:
+                target_directory = target_directory / part
+                target_directory.mkdir(exist_ok=True)
+                target_directory = target_directory.resolve()
+                target_directory.relative_to(output_root)
+            suffix = 1
+            while True:
+                candidate_name = (
+                    output_relative_path.name
+                    if suffix == 1
+                    else f"{stem}-{suffix}.svg"
+                )
+                path = target_directory / candidate_name
+                try:
+                    with path.open("x", encoding="utf-8") as output:
+                        output.write(content)
+                    return {"saved": True, "path": str(path)}
+                except FileExistsError:
+                    suffix += 1
+        except OSError as exc:
+            return {"saved": False, "error": f"Could not save SVG to {output_directory}: {exc}"}
 
     def read_svg_reference(self, source_path, href):
         """Read a local SVG referenced by an opened SVG, confined to its directory."""
