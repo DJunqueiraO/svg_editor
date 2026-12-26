@@ -14,11 +14,11 @@
 - **Visual**: edit directly on the drawing canvas (select, move, rotate, zoom/pan, and adjust the `viewBox` frame).
 - **Code**: text editor with basic syntax highlighting for SVG and embedded CSS. For large SVGs (over 250,000 characters or 5,000 lines), highlighting and automatic preview are paused to keep editing responsive; use **Apply Code** to update Visual/Builder.
 - **Builder**: tools and shapes in a sidebar with a preview. Use it to insert elements and resources into `defs` without editing XML manually.
-- **Tools**: convert multiple raster images or recursively process a selected folder without opening them in the editor. Folder conversions preserve the selected folder and subfolder hierarchy under `out/`. Optional **Simplify** applies the Builder simplification to compatible pixel-rectangle SVGs, and **Format** formats the SVG source.
+- **Tools**: convert multiple raster images or recursively process a selected folder without opening them in the editor. Folder conversions preserve the selected folder and subfolder hierarchy under `out/` and process images one at a time. Optional **Simplify** applies the Builder simplification to compatible pixel-rectangle SVGs; blank images remain valid blank SVGs, and large jobs yield periodically so they can be canceled. **Format** formats the SVG source.
 
 **Code + Visual** and **Code + Builder** can be used in split view.
 
-In **Builder → Simplify**, trace crisp-edged SVG rectangle groups into compact paths by merging shared edges. The appearance, animated frame groups, CSS classes, and supported SMIL animation elements are preserved. The status shows the character reduction; use `Ctrl+Z` to undo.
+In **Builder → Simplify**, trace crisp-edged SVG rectangle groups into compact paths by merging shared edges. The appearance, animated frame groups, CSS classes, and supported SMIL animation elements are preserved. The status shows the character reduction; use `Ctrl+Z` to undo. Tools can simplify pixelized images with up to 100,000 rectangles, matching the converter's output limit.
 
 In Visual and Builder, drag on empty canvas to select parts with a marquee (left-to-right contains; right-to-left intersects). Hold **Shift** to add and **Ctrl/Cmd** to toggle selection. In the structure tree, **Shift-click** selects the range between the last clicked part and the new one. **Group** combines selected siblings into `<g>`; **Ungroup** preserves their on-canvas positions, including group transforms. Shortcuts: **Ctrl/Cmd+G** and **Ctrl/Cmd+Shift+G**.
 

@@ -3741,7 +3741,7 @@ $("pixelizeColorTolerance").addEventListener("input",event=>{
  $("pixelizeColorToleranceOut").textContent=event.target.value;
 });
 
-async function simplifySvg({root=svg,detached=false}={}){
+async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trustedPixelized=false}={}){
  const button=detached?null:$("simplifyButton"),status=detached?null:$("bldStatus");
  if(!root){
    if(detached)throw new Error("Load an SVG before using Simplify.");
@@ -3749,8 +3749,20 @@ async function simplifySvg({root=svg,detached=false}={}){
  }
  if(button)button.disabled=true;
  if(status)status.textContent="Simplifying SVG…";
- await new Promise(resolve=>setTimeout(resolve,0));
+ let pendingSimplifyWork=0;
+ const yieldSimplifyWork=(weight=1)=>{
+   pendingSimplifyWork+=weight;
+   if(pendingSimplifyWork<2000)return false;
+   pendingSimplifyWork=0;
+   return true;
+ };
+ const pauseSimplify=async()=>{
+   await new Promise(resolve=>setTimeout(resolve,0));
+   if(shouldCancel())throw new Error("Simplification was canceled.");
+ };
  try{
+   await new Promise(resolve=>setTimeout(resolve,0));
+   if(shouldCancel())throw new Error("Simplification was canceled.");
    const allowedWrapperAttributes=new Set(["data-editor-wrapper","data-editor-key","data-tx","data-ty","data-angle","data-sx","data-sy","data-base-transform","data-label","class"]);
    const rectangleOf=child=>{
      if(child.localName==="rect")return child;
@@ -3767,13 +3779,28 @@ async function simplifySvg({root=svg,detached=false}={}){
    const groupAnimationOf=child=>
      child.namespaceURI===NS&&["animate","animateTransform","animateMotion","set"].includes(child.localName)&&
      !child.hasAttribute("href")&&!child.hasAttributeNS("http://www.w3.org/1999/xlink","href");
-   const candidateGroups=editorElements(root,"g").filter(group=>
-     !group.querySelector("[data-editor-external-visual]")&&
-     !group.hasAttribute("data-editor-wrapper")&&group.children.length>0&&
-     [...group.children].some(child=>rectangleOf(child)?.localName==="rect")&&
-     [...group.children].every(child=>groupAnimationOf(child)||rectangleOf(child)?.localName==="rect")
-   );
-   if(!candidateGroups.length)throw new Error("Simplify could not find groups containing pixel-art rectangles.");
+   const candidateGroups=[];
+   for(const group of editorElements(root,"g")){
+     if(group.querySelector("[data-editor-external-visual]")||
+        group.hasAttribute("data-editor-wrapper")||!group.children.length)continue;
+     let hasRectangle=false,onlyRectangles=true;
+     for(const child of group.children){
+       if(yieldSimplifyWork())await pauseSimplify();
+       const isAnimation=groupAnimationOf(child),isRectangle=rectangleOf(child)?.localName==="rect";
+       if(isRectangle)hasRectangle=true;
+       if(!isAnimation&&!isRectangle)onlyRectangles=false;
+     }
+     if(hasRectangle&&onlyRectangles)candidateGroups.push(group);
+   }
+   if(!candidateGroups.length){
+     if(!editorElements(root,"path,rect,circle,ellipse,line,polyline,polygon,text,use,image").length){
+       const source=root===svg?serializeSvg():new XMLSerializer().serializeToString(root);
+       const message="Nothing to simplify; the SVG is already blank.";
+       if(status)status.textContent=message;
+       return{source,message};
+     }
+     throw new Error("Simplify could not find groups containing pixel-art rectangles.");
+   }
 
    const rectanglesByGroup=new Map();
    let rectangleCount=0;
@@ -3784,6 +3811,7 @@ async function simplifySvg({root=svg,detached=false}={}){
      }
      const rectangles=[];
      for(const child of group.children){
+       if(yieldSimplifyWork())await pauseSimplify();
        if(groupAnimationOf(child))continue;
        const element=rectangleOf(child);
        if([...element.attributes].some(attribute=>
@@ -3808,15 +3836,16 @@ async function simplifySvg({root=svg,detached=false}={}){
      rectangleCount+=rectangles.length;
      rectanglesByGroup.set(group,rectangles);
    }
-   if(rectangleCount>50000)throw new Error("This SVG has too many rectangles to simplify safely.");
+   if(rectangleCount>100000)throw new Error("This SVG exceeds the 100,000-rectangle limit for safe simplification.");
 
    for(const styleElement of editorElements(root,"style")){
      let rules;
      try{rules=styleElement.sheet?.cssRules}
      catch(error){throw new Error(`Simplify could not inspect embedded CSS: ${error.message}`)}
      if(!rules&&styleElement.textContent.trim())throw new Error("Simplify could not inspect an embedded CSS stylesheet.");
-     const inspectRules=rules=>{
+     const inspectRules=async rules=>{
        for(const rule of rules||[]){
+         if(yieldSimplifyWork())await pauseSimplify();
          if(rule.type===1&&typeof rule.selectorText==="string"){
            if(/:(?:first|last|only|nth|empty|has)\b|:(?:hover|active|focus|focus-within|focus-visible|target|checked|disabled|enabled|link|visited)\b/i.test(rule.selectorText)||
               /\bpath\b|\*/i.test(rule.selectorText)){
@@ -3828,7 +3857,12 @@ async function simplifySvg({root=svg,detached=false}={}){
              probe.setAttribute("fill",rectangles[0].fill);
              group.appendChild(probe);
              try{
-               if(rectangles.some(rectangle=>rectangle.element.matches(rule.selectorText))||probe.matches(rule.selectorText)){
+               let matchesRectangle=false;
+               for(const rectangle of rectangles){
+                 if(yieldSimplifyWork())await pauseSimplify();
+                 if(rectangle.element.matches(rule.selectorText)){matchesRectangle=true;break}
+               }
+               if(matchesRectangle||probe.matches(rule.selectorText)){
                  throw new Error("Simplify cannot preserve CSS rules that target individual rectangles or generated paths.");
                }
              }catch(error){
@@ -3837,11 +3871,11 @@ async function simplifySvg({root=svg,detached=false}={}){
              }finally{probe.remove()}
            }
          }
-         if(rule.styleSheet)inspectRules(rule.styleSheet.cssRules);
-         if(rule.cssRules)inspectRules(rule.cssRules);
+         if(rule.styleSheet)await inspectRules(rule.styleSheet.cssRules);
+         if(rule.cssRules)await inspectRules(rule.cssRules);
        }
      };
-     try{inspectRules(rules)}
+     try{await inspectRules(rules)}
      catch(error){
        if(error.message.startsWith("Simplify "))throw error;
        throw new Error(`Simplify could not inspect embedded CSS: ${error.message}`);
@@ -3851,19 +3885,24 @@ async function simplifySvg({root=svg,detached=false}={}){
    const outputs=new Map();
    let overlapChecks=0;
    for(const [group,rectangles] of rectanglesByGroup){
-     const active=[];
-     for(const rectangle of [...rectangles].sort((a,b)=>a.x-b.x||a.y-b.y)){
-       for(let i=active.length-1;i>=0;i--)if(active[i].x+active[i].width<=rectangle.x)active.splice(i,1);
-       for(const other of active){
-         if(++overlapChecks>5000000)throw new Error("This SVG is too complex to check for overlapping pixels safely.");
-         if(other.y<rectangle.y+rectangle.height&&rectangle.y<other.y+other.height){
-           throw new Error("Simplify cannot combine overlapping pixel rectangles safely.");
+     if(!(trustedPixelized&&group.hasAttribute("data-pixelized-image"))){
+       const active=[];
+       for(const rectangle of [...rectangles].sort((a,b)=>a.x-b.x||a.y-b.y)){
+         if(yieldSimplifyWork())await pauseSimplify();
+         for(let i=active.length-1;i>=0;i--)if(active[i].x+active[i].width<=rectangle.x)active.splice(i,1);
+         for(const other of active){
+           if(yieldSimplifyWork())await pauseSimplify();
+           if(++overlapChecks>5000000)throw new Error("This SVG is too complex to check for overlapping pixels safely.");
+           if(other.y<rectangle.y+rectangle.height&&rectangle.y<other.y+other.height){
+             throw new Error("Simplify cannot combine overlapping pixel rectangles safely.");
+           }
          }
+         active.push(rectangle);
        }
-       active.push(rectangle);
      }
      const edgesByStyle=new Map();
-     rectangles.forEach(rectangle=>{
+     for(const rectangle of rectangles){
+       if(yieldSimplifyWork())await pauseSimplify();
        const key=JSON.stringify([rectangle.fill,rectangle.fillOpacity]);
        let shape=edgesByStyle.get(key);
        if(!shape){shape={fill:rectangle.fill,fillOpacity:rectangle.fillOpacity,horizontal:new Map(),vertical:new Map(),rectangleData:"",traceable:true};edgesByStyle.set(key,shape)}
@@ -3877,23 +3916,25 @@ async function simplifySvg({root=svg,detached=false}={}){
        shape.rectangleData+=`M${rectangle.x} ${rectangle.y}h${rectangle.width}v${rectangle.height}h${String(-rectangle.width)}z`;
        if(![rectangle.x,rectangle.y,rectangle.width,rectangle.height,rectangle.x+rectangle.width,rectangle.y+rectangle.height].every(Number.isSafeInteger)){
          shape.traceable=false;
-         return;
+         continue;
        }
        addEdge(shape.horizontal,rectangle.y,rectangle.x,rectangle.x+rectangle.width,1);
        addEdge(shape.horizontal,rectangle.y+rectangle.height,rectangle.x,rectangle.x+rectangle.width,-1);
        addEdge(shape.vertical,rectangle.x,rectangle.y,rectangle.y+rectangle.height,-1);
        addEdge(shape.vertical,rectangle.x+rectangle.width,rectangle.y,rectangle.y+rectangle.height,1);
-     });
+     }
      const paths=[];
      for(const shape of edgesByStyle.values()){
        let data=shape.rectangleData;
        if(shape.traceable){
        const edges=[];
-       const addBoundaryEdges=(lines,horizontal)=>{
+       const addBoundaryEdges=async(lines,horizontal)=>{
          for(const {coordinate,events} of lines.values()){
+           if(yieldSimplifyWork())await pauseSimplify();
            const positions=[...events.keys()].sort((a,b)=>a-b);
            let direction=0;
            for(let i=0;i<positions.length-1;i++){
+             if(yieldSimplifyWork())await pauseSimplify();
              const position=positions[i];
              direction+=events.get(position);
              const next=positions[i+1];
@@ -3908,22 +3949,26 @@ async function simplifySvg({root=svg,detached=false}={}){
            }
          }
        };
-       addBoundaryEdges(shape.horizontal,true);
-       addBoundaryEdges(shape.vertical,false);
+       await addBoundaryEdges(shape.horizontal,true);
+       await addBoundaryEdges(shape.vertical,false);
        const pointKey=point=>`${point.x},${point.y}`,outgoing=new Map();
-       edges.forEach((edge,index)=>{
+       for(let index=0;index<edges.length;index++){
+         if(yieldSimplifyWork())await pauseSimplify();
+         const edge=edges[index];
          const key=pointKey(edge.start);
          if(!outgoing.has(key))outgoing.set(key,[]);
          outgoing.get(key).push(index);
-       });
+       }
        data="";
        const directionOf=edge=>edge.end.x>edge.start.x?0:edge.end.y>edge.start.y?1:edge.end.x<edge.start.x?2:3;
        for(let i=0;i<edges.length;i++){
+         if(yieldSimplifyWork())await pauseSimplify();
          const first=edges[i];
          if(first.used)continue;
          const start=first.start,points=[start];
          let edge=first,closed=false;
          for(let steps=0;steps<=edges.length;steps++){
+           if(yieldSimplifyWork())await pauseSimplify();
            edge.used=true;points.push(edge.end);
            if(pointKey(edge.end)===pointKey(start)){closed=true;break}
            const candidates=(outgoing.get(pointKey(edge.end))||[]).filter(index=>!edges[index].used);
@@ -3939,13 +3984,17 @@ async function simplifySvg({root=svg,detached=false}={}){
          if(!closed)throw new Error("Simplify could not close a color boundary.");
          points.pop();
          if(points.length<3)throw new Error("Simplify found an invalid color boundary.");
-         const corners=points.filter((point,index)=>{
+         const corners=[];
+         for(let index=0;index<points.length;index++){
+           if(yieldSimplifyWork())await pauseSimplify();
+           const point=points[index];
            const previous=points[(index+points.length-1)%points.length],next=points[(index+1)%points.length];
-           return !((previous.x===point.x&&point.x===next.x)||(previous.y===point.y&&point.y===next.y));
-         });
+           if(!((previous.x===point.x&&point.x===next.x)||(previous.y===point.y&&point.y===next.y)))corners.push(point);
+         }
          if(corners.length<3)throw new Error("Simplify found an invalid color boundary.");
          let pathData=`M${corners[0].x} ${corners[0].y}`;
          for(let j=0;j<corners.length;j++){
+           if(yieldSimplifyWork())await pauseSimplify();
            const from=corners[j],to=corners[(j+1)%corners.length];
            if(from.y===to.y)pathData+=`h${String(to.x-from.x)}`;
            else if(from.x===to.x)pathData+=`v${String(to.y-from.y)}`;
@@ -4075,7 +4124,10 @@ async function convertMultipleImages(fromFolder=false){
          if(parsed.documentElement?.localName==="parsererror"||parsed.documentElement?.localName!=="svg"){
            throw new Error("The converter returned an invalid SVG for simplification.");
          }
-         const simplified=await simplifySvg({root:parsed.documentElement,detached:true});
+         const simplified=await simplifySvg({
+           root:parsed.documentElement,detached:true,shouldCancel:()=>run.cancelled,
+           trustedPixelized:imageMode==="pixelized"
+         });
          if(run.cancelled)break;
          source=simplified.source;
        }
