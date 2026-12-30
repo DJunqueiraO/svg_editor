@@ -16,6 +16,7 @@ import webview
 APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 ICON_PATH = APP_DIR / "assets" / "svg-editor.svg"
 DEFAULT_NAME = "edited_artwork.svg"
+MAX_PIXELIZED_RECTANGLES = 1024 * 1024
 
 
 class EditorApi:
@@ -244,7 +245,7 @@ class EditorApi:
                     active_rectangles = {}
 
                     def append_rectangle(rectangle):
-                        if len(rectangles) >= 100_002:
+                        if len(rectangles) >= MAX_PIXELIZED_RECTANGLES + 2:
                             return False
                         x, y, rect_width, rect_height, color = rectangle
                         red, green, blue, alpha = color
@@ -272,7 +273,7 @@ class EditorApi:
 
                         for key, rectangle in active_rectangles.items():
                             if key not in row_runs and not append_rectangle(rectangle):
-                                return {"error": "The image contains too many separate pixel blocks for an editable SVG."}
+                                return {"error": "The image exceeds the 1,048,576-pixel-block limit for pixelized SVG conversion."}
                         next_active = {}
                         for key, rectangle in row_runs.items():
                             if key in active_rectangles:
@@ -283,7 +284,7 @@ class EditorApi:
 
                     for rectangle in active_rectangles.values():
                         if not append_rectangle(rectangle):
-                            return {"error": "The image contains too many separate pixel blocks for an editable SVG."}
+                            return {"error": "The image exceeds the 1,048,576-pixel-block limit for pixelized SVG conversion."}
                     rectangles.extend(("</g>", "</svg>"))
                     return {"svg": "".join(rectangles)}
             except (OSError, ValueError, RuntimeError, Image.DecompressionBombError) as exc:

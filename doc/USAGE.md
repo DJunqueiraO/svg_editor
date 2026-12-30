@@ -18,7 +18,7 @@
 
 **Code + Visual** and **Code + Builder** can be used in split view.
 
-In **Builder → Simplify**, trace crisp-edged SVG rectangle groups into compact paths by merging shared edges. The appearance, animated frame groups, CSS classes, and supported SMIL animation elements are preserved. The status shows the character reduction; use `Ctrl+Z` to undo. Tools can simplify pixelized images with up to 100,000 rectangles, matching the converter's output limit.
+In **Builder → Simplify**, trace crisp-edged SVG rectangle groups into compact paths by merging shared edges. The appearance, animated frame groups, CSS classes, and supported SMIL animation elements are preserved. The status shows the character reduction; use `Ctrl+Z` to undo. Tools can simplify pixelized images with up to 1,048,576 rectangles, enough for a 1024 × 1024 image even when every pixel is a separate block.
 
 In Visual and Builder, drag on empty canvas to select parts with a marquee (left-to-right contains; right-to-left intersects). Hold **Shift** to add and **Ctrl/Cmd** to toggle selection. In the structure tree, **Shift-click** selects the range between the last clicked part and the new one. **Group** combines selected siblings into `<g>`; **Ungroup** preserves their on-canvas positions, including group transforms. Shortcuts: **Ctrl/Cmd+G** and **Ctrl/Cmd+Shift+G**.
 

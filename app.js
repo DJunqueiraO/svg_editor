@@ -3836,7 +3836,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
      rectangleCount+=rectangles.length;
      rectanglesByGroup.set(group,rectangles);
    }
-   if(rectangleCount>100000)throw new Error("This SVG exceeds the 100,000-rectangle limit for safe simplification.");
+   if(rectangleCount>1048576)throw new Error("This SVG exceeds the 1,048,576-rectangle limit for safe simplification.");
 
    for(const styleElement of editorElements(root,"style")){
      let rules;
