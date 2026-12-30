@@ -3189,20 +3189,48 @@ function formatSvgSource(source){
  }
  const serializer=new XMLSerializer();
  const textSensitiveElements=new Set(["text","tspan","textpath","title","desc","style","script","foreignobject","metadata"]);
+ const svgNamespace="http://www.w3.org/2000/svg";
+ function serializeNode(node,inheritedDefaultNamespace=node.parentElement?.lookupNamespaceURI(null)){
+   const serialized=serializer.serializeToString(node);
+   if(node.nodeType!==Node.ELEMENT_NODE||node===root||node.namespaceURI!==svgNamespace||
+      inheritedDefaultNamespace!==svgNamespace)return serialized;
+   let tagEnd=-1,quote="";
+   for(let index=0;index<serialized.length;index++){
+     const character=serialized[index];
+     if(quote){
+       if(character===quote)quote="";
+     }else if(character==="\""||character==="'")quote=character;
+     else if(character===">"){tagEnd=index;break}
+   }
+   if(tagEnd<0)return serialized;
+   const opening=serialized.slice(0,tagEnd).replace(/\s+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/u,"");
+   return opening+serialized.slice(tagEnd);
+ }
+ function removeRedundantSvgNamespaces(element){
+   for(const child of element.children){
+     if(child.namespaceURI===svgNamespace&&child.hasAttribute("xmlns")&&
+        child.getAttribute("xmlns")===svgNamespace&&
+        child.parentElement?.lookupNamespaceURI(null)===svgNamespace){
+       child.removeAttribute("xmlns");
+     }
+     removeRedundantSvgNamespaces(child);
+   }
+ }
+ removeRedundantSvgNamespaces(root);
  function formatNode(node,depth,preserveWhitespace=false){
    const indent="  ".repeat(depth);
-   if(node.nodeType!==Node.ELEMENT_NODE)return indent+serializer.serializeToString(node);
+   if(node.nodeType!==Node.ELEMENT_NODE)return indent+serializeNode(node);
    const space=node.getAttributeNS("http://www.w3.org/XML/1998/namespace","space");
    preserveWhitespace=space==="preserve"||(space!=="default"&&preserveWhitespace)||
      textSensitiveElements.has(node.localName.toLowerCase());
-   if(preserveWhitespace)return indent+serializer.serializeToString(node);
+   if(preserveWhitespace)return indent+serializeNode(node);
    const elementChildren=[...node.childNodes].filter(child=>child.nodeType===Node.ELEMENT_NODE);
    const hasText=[...node.childNodes].some(child=>
      (child.nodeType===Node.TEXT_NODE&&/\S/.test(child.nodeValue||""))||
      child.nodeType===Node.CDATA_SECTION_NODE
    );
-   if(!elementChildren.length||hasText)return indent+serializer.serializeToString(node);
-   const opening=serializer.serializeToString(node.cloneNode(false)).replace(/\s*\/>$/u,">");
+   if(!elementChildren.length||hasText)return indent+serializeNode(node);
+   const opening=serializeNode(node.cloneNode(false),node.parentElement?.lookupNamespaceURI(null)).replace(/\s*\/>$/u,">");
    const children=[...node.childNodes]
      .filter(child=>!(child.nodeType===Node.TEXT_NODE&&!(child.nodeValue||"").trim()))
      .map(child=>formatNode(child,depth+1,preserveWhitespace));
@@ -3760,6 +3788,40 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
    await new Promise(resolve=>setTimeout(resolve,0));
    if(shouldCancel())throw new Error("Simplification was canceled.");
  };
+ const normalizeTransform=source=>{
+   const numberPattern="[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
+   const functionPattern=new RegExp(`([a-zA-Z]+)\\s*\\(([^()]*)\\)`,"g");
+   const transforms=[];
+   let cursor=0,match;
+   while((match=functionPattern.exec(source))){
+     if(!/^[\s,]*$/.test(source.slice(cursor,match.index)))return source;
+     const values=match[2].trim().split(/[\s,]+/).filter(Boolean);
+     if(values.some(value=>!new RegExp(`^${numberPattern}$`).test(value)))return source;
+     const args=values.map(Number);
+     if(args.some(value=>!Number.isFinite(value)))return source;
+     const name=match[1],identity=
+       name==="translate"&&args.length>=1&&args.length<=2&&args[0]===0&&(args[1]??0)===0||
+       name==="scale"&&args.length>=1&&args.length<=2&&args[0]===1&&(args[1]??args[0])===1||
+       name==="rotate"&&(args.length===1||args.length===3)&&args[0]===0||
+       (name==="skewX"||name==="skewY")&&args.length===1&&args[0]===0||
+       name==="matrix"&&args.length===6&&args[0]===1&&args[1]===0&&args[2]===0&&args[3]===1&&args[4]===0&&args[5]===0;
+     if(!identity){
+       if(name==="translate"&&args.length>=1&&args.length<=2){
+         const x=args[0],y=args[1]??0,previous=transforms[transforms.length-1];
+         if(previous?.name==="translate"){
+           const combinedX=previous.args[0]+x,combinedY=previous.args[1]+y;
+           if(!Number.isFinite(combinedX)||!Number.isFinite(combinedY))return source;
+           transforms.pop();
+           if(combinedX!==0||combinedY!==0)transforms.push({name,args:[combinedX,combinedY]});
+         }else transforms.push({name,args:[x,y]});
+       }else transforms.push({name,source:match[0]});
+     }
+     cursor=functionPattern.lastIndex;
+   }
+   if(!/^[\s,]*$/.test(source.slice(cursor)))return source;
+   if(!transforms.length)return "";
+   return transforms.map(transform=>transform.source||`${transform.name}(${transform.args.map(value=>Object.is(value,-0)?0:value).join(" ")})`).join(" ");
+ };
  try{
    await new Promise(resolve=>setTimeout(resolve,0));
    if(shouldCancel())throw new Error("Simplification was canceled.");
@@ -3792,7 +3854,24 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
      }
      if(hasRectangle&&onlyRectangles)candidateGroups.push(group);
    }
+   const groupTransformUpdates=editorElements(root,"g[transform]").flatMap(group=>{
+     const original=group.getAttribute("transform"),normalized=normalizeTransform(original);
+     return normalized.length<original.length?[{group,original,normalized}]:[];
+   });
    if(!candidateGroups.length){
+     if(groupTransformUpdates.length){
+       groupTransformUpdates.forEach(({group,normalized})=>normalized?group.setAttribute("transform",normalized):group.removeAttribute("transform"));
+       const source=root===svg?serializeSvg():new XMLSerializer().serializeToString(root);
+       const message=`Simplified redundant transforms in ${groupTransformUpdates.length} group(s).`;
+       if(!detached){
+         root.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
+         selected=[];treeSelectionAnchor=null;
+         prepareDrawableElements(root);
+         buildTree();refreshViewBoxOverlay();saveHistory();
+       }
+       if(status)status.textContent=message;
+       return{source,message};
+     }
      if(!editorElements(root,"path,rect,circle,ellipse,line,polyline,polygon,text,use,image").length){
        const source=root===svg?serializeSvg():new XMLSerializer().serializeToString(root);
        const message="Nothing to simplify; the SVG is already blank.";
@@ -3804,7 +3883,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
 
    const rectanglesByGroup=new Map();
    let rectangleCount=0;
-   const allowedRectAttributes=new Set(["x","y","width","height","fill","fill-opacity","data-editor-key","class"]);
+   const allowedRectAttributes=new Set(["x","y","width","height","fill","fill-opacity","id","data-editor-key","class"]);
    for(const group of candidateGroups){
      if([...group.childNodes].some(node=>node.nodeType!==1&&node.nodeType!==8&&node.textContent.trim())){
        throw new Error("Simplify cannot preserve text inside a pixel-art group.");
@@ -3831,7 +3910,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
           /url\s*\(|var\s*\(|context-(?:fill|stroke)/i.test(fill)){
          throw new Error("Simplify requires finite rectangle geometry and solid fill colors.");
        }
-       rectangles.push({element,x,y,width,height,fill,fillOpacity});
+       rectangles.push({element,x,y,width,height,fill,fillOpacity,id:element.getAttribute("id")});
      }
      rectangleCount+=rectangles.length;
      rectanglesByGroup.set(group,rectangles);
@@ -3885,6 +3964,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
    const outputs=new Map();
    let overlapChecks=0;
    for(const [group,rectangles] of rectanglesByGroup){
+     let hasOverlaps=false;
      if(!(trustedPixelized&&group.hasAttribute("data-pixelized-image"))){
        const active=[];
        for(const rectangle of [...rectangles].sort((a,b)=>a.x-b.x||a.y-b.y)){
@@ -3894,18 +3974,34 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
            if(yieldSimplifyWork())await pauseSimplify();
            if(++overlapChecks>5000000)throw new Error("This SVG is too complex to check for overlapping pixels safely.");
            if(other.y<rectangle.y+rectangle.height&&rectangle.y<other.y+other.height){
-             throw new Error("Simplify cannot combine overlapping pixel rectangles safely.");
+             hasOverlaps=true;
            }
          }
          active.push(rectangle);
        }
      }
+     if(hasOverlaps){
+       const paths=[];
+       for(const rectangle of rectangles){
+         if(yieldSimplifyWork())await pauseSimplify();
+         const path=document.createElementNS(NS,"path");
+         path.setAttribute("d",`M${rectangle.x} ${rectangle.y}h${rectangle.width}v${rectangle.height}h${String(-rectangle.width)}z`);
+         path.setAttribute("fill",rectangle.fill);
+         if(rectangle.id!==null)path.setAttribute("id",rectangle.id);
+         if(rectangle.fillOpacity!==null)path.setAttribute("fill-opacity",rectangle.fillOpacity);
+         paths.push(path);
+       }
+       outputs.set(group,paths);
+       continue;
+     }
      const edgesByStyle=new Map();
-     for(const rectangle of rectangles){
+     for(let rectangleIndex=0;rectangleIndex<rectangles.length;rectangleIndex++){
+       const rectangle=rectangles[rectangleIndex];
        if(yieldSimplifyWork())await pauseSimplify();
-       const key=JSON.stringify([rectangle.fill,rectangle.fillOpacity]);
+       const hasId=rectangle.element.hasAttribute("id");
+       const key=JSON.stringify([rectangle.fill,rectangle.fillOpacity,hasId?rectangleIndex:null]);
        let shape=edgesByStyle.get(key);
-       if(!shape){shape={fill:rectangle.fill,fillOpacity:rectangle.fillOpacity,horizontal:new Map(),vertical:new Map(),rectangleData:"",traceable:true};edgesByStyle.set(key,shape)}
+       if(!shape){shape={fill:rectangle.fill,fillOpacity:rectangle.fillOpacity,id:hasId?rectangle.id:null,horizontal:new Map(),vertical:new Map(),rectangleData:"",traceable:true};edgesByStyle.set(key,shape)}
        const addEdge=(lines,coordinate,start,end,direction)=>{
          const lineKey=String(coordinate);
          if(!lines.has(lineKey))lines.set(lineKey,{coordinate,events:new Map()});
@@ -4007,6 +4103,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
        const path=document.createElementNS(NS,"path");
        path.setAttribute("d",data);
        path.setAttribute("fill",shape.fill);
+       if(shape.id!==null)path.setAttribute("id",shape.id);
        if(shape.fillOpacity!==null)path.setAttribute("fill-opacity",shape.fillOpacity);
        paths.push(path);
      }
@@ -4023,6 +4120,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
      });
      group.replaceChildren(...children);
    });
+   groupTransformUpdates.forEach(({group,normalized})=>normalized?group.setAttribute("transform",normalized):group.removeAttribute("transform"));
    root.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
    if(!detached){
      selected=[];treeSelectionAnchor=null;
