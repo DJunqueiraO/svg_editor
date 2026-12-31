@@ -3769,7 +3769,238 @@ $("pixelizeColorTolerance").addEventListener("input",event=>{
  $("pixelizeColorToleranceOut").textContent=event.target.value;
 });
 
-async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trustedPixelized=false}={}){
+function flattenPixelLayers(sourceRoot){
+ const root=sourceRoot.cloneNode(true);
+ const numberPattern="[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
+ const parseTransform=value=>{
+   let result=matrix(),cursor=0,match;
+   const pattern=new RegExp(`([a-zA-Z]+)\\s*\\(([^()]*)\\)`,"g");
+   while((match=pattern.exec(value||""))){
+     if(!/^[\s,]*$/.test((value||"").slice(cursor,match.index)))throw new Error("Ignore layers found an unsupported transform.");
+     const args=match[2].trim().split(/[\s,]+/).filter(Boolean).map(Number);
+     if(args.some(number=>!Number.isFinite(number)))throw new Error("Ignore layers found an invalid transform.");
+     let next;
+     switch(match[1]){
+       case "translate":
+         if(args.length<1||args.length>2)throw new Error("Ignore layers found an invalid translation.");
+         next=translateMatrix(args[0],args[1]||0);break;
+       case "scale":
+         if(args.length<1||args.length>2)throw new Error("Ignore layers found an invalid scale.");
+         next=matrix(args[0],0,0,args[1]??args[0],0,0);break;
+       case "rotate":{
+         if(args.length!==1&&args.length!==3)throw new Error("Ignore layers found an invalid rotation.");
+         const angle=rotateMatrix(args[0]);
+         next=args.length===1?angle:multiplyMatrix(translateMatrix(args[1],args[2]),
+           multiplyMatrix(angle,translateMatrix(-args[1],-args[2])));
+         break;
+       }
+       case "matrix":
+         if(args.length!==6)throw new Error("Ignore layers found an invalid matrix.");
+         next=matrix(...args);break;
+       case "skewX":
+         if(args.length!==1)throw new Error("Ignore layers found an invalid skew.");
+         next=matrix(1,0,Math.tan(args[0]*Math.PI/180),1,0,0);break;
+       case "skewY":
+         if(args.length!==1)throw new Error("Ignore layers found an invalid skew.");
+         next=matrix(1,Math.tan(args[0]*Math.PI/180),0,1,0,0);break;
+       default:throw new Error("Ignore layers found an unsupported transform.");
+     }
+     result=multiplyMatrix(result,next);
+     cursor=pattern.lastIndex;
+   }
+   if(!/^[\s,]*$/.test((value||"").slice(cursor)))throw new Error("Ignore layers found an unsupported transform.");
+   return result;
+ };
+ const isDataAttribute=name=>name.startsWith("data-");
+ const checkAttributes=(element,allowed)=>{
+   for(const attribute of element.attributes){
+     if(!allowed.has(attribute.name)&&!isDataAttribute(attribute.name)){
+       throw new Error("Ignore layers supports only pixel rectangles without styling, effects, or external references.");
+     }
+   }
+ };
+ const parseRectPath=data=>{
+   const match=new RegExp(`^\\s*M\\s*(${numberPattern})[\\s,]+(${numberPattern})\\s*h\\s*(${numberPattern})\\s*v\\s*(${numberPattern})\\s*h\\s*(${numberPattern})\\s*z\\s*$`,"i").exec(data);
+   if(!match)return null;
+   const [x,y,width,height,closingWidth]=match.slice(1).map(Number);
+   if(width<=0||height<=0||closingWidth!==-width)return null;
+   return{x,y,width,height};
+ };
+ const graphics=[],preservedNodes=[];
+ const opaqueDuplicateKeys=new Map();
+ const format=value=>String(Object.is(value,-0)?0:value);
+ const appendGraphic=(element,transform)=>{
+   let bounds;
+   if(element.localName==="rect"){
+     checkAttributes(element,new Set(["x","y","width","height","fill","fill-opacity","id","class","transform"]));
+     bounds={
+       x:Number(element.getAttribute("x")),y:Number(element.getAttribute("y")),
+       width:Number(element.getAttribute("width")),height:Number(element.getAttribute("height"))
+     };
+   }else if(element.localName==="path"){
+     checkAttributes(element,new Set(["d","fill","fill-opacity","id","class","transform"]));
+     bounds=parseRectPath(element.getAttribute("d")||"");
+     if(!bounds)throw new Error("Ignore layers can only flatten simple rectangular pixel paths.");
+   }else{
+     throw new Error("Ignore layers supports only groups and pixel rectangles.");
+   }
+   if(element.hasAttribute("class")&&element.getAttribute("class").trim()!=="editor-selected"){
+     throw new Error("Ignore layers cannot preserve custom classes on pixel rectangles.");
+   }
+   const fill=element.getAttribute("fill"),fillOpacity=element.getAttribute("fill-opacity");
+   if(!fill||/url\s*\(|var\s*\(|context-(?:fill|stroke)/i.test(fill)){
+     throw new Error("Ignore layers requires solid fill colors.");
+   }
+   const corners=[
+     transformPoint(transform,bounds.x,bounds.y),
+     transformPoint(transform,bounds.x+bounds.width,bounds.y),
+     transformPoint(transform,bounds.x,bounds.y+bounds.height),
+     transformPoint(transform,bounds.x+bounds.width,bounds.y+bounds.height)
+   ];
+   const xs=corners.map(point=>point.x),ys=corners.map(point=>point.y);
+   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+   if(corners.some(point=>
+     !(Math.abs(point.x-minX)<1e-10||Math.abs(point.x-maxX)<1e-10)||
+     !(Math.abs(point.y-minY)<1e-10||Math.abs(point.y-maxY)<1e-10)
+   ))throw new Error("Ignore layers cannot flatten rotated or skewed pixel shapes.");
+   const snap=value=>Math.abs(value-Math.round(value))<1e-10?Math.round(value):value;
+   bounds={x:snap(minX),y:snap(minY),width:snap(maxX-minX),height:snap(maxY-minY)};
+   if(![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isFinite)||
+      bounds.width<=0||bounds.height<=0){
+     throw new Error("Ignore layers found invalid pixel geometry.");
+   }
+   const rect=document.createElementNS(NS,"rect");
+   rect.setAttribute("x",format(bounds.x));rect.setAttribute("y",format(bounds.y));
+   rect.setAttribute("width",format(bounds.width));rect.setAttribute("height",format(bounds.height));
+   ["fill","fill-opacity","id"].forEach(name=>{
+     if(element.hasAttribute(name))rect.setAttribute(name,element.getAttribute(name));
+   });
+   for(const attribute of element.attributes){
+     if(isDataAttribute(attribute.name))rect.setAttribute(attribute.name,attribute.value);
+   }
+   const opaque=root.getAttribute("shape-rendering")==="crispEdges"&&
+     [bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isSafeInteger)&&
+     /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(fill)&&(!fillOpacity||Number(fillOpacity)===1);
+   if(opaque){
+     const key=JSON.stringify([bounds.x,bounds.y,bounds.width,bounds.height]);
+     const previous=opaqueDuplicateKeys.get(key);
+     if(previous!==undefined)graphics[previous]=null;
+     opaqueDuplicateKeys.set(key,graphics.length);
+   }
+   graphics.push(rect);
+ };
+ const rasterizeOpaquePixels=()=>{
+   if(root.getAttribute("shape-rendering")!=="crispEdges")return;
+   const pixelRects=graphics.filter(Boolean);
+   let area=0;
+   for(const rect of pixelRects){
+     const x=Number(rect.getAttribute("x")),y=Number(rect.getAttribute("y"));
+     const width=Number(rect.getAttribute("width")),height=Number(rect.getAttribute("height"));
+     const fill=rect.getAttribute("fill"),opacity=rect.getAttribute("fill-opacity");
+     if(rect.hasAttribute("id")||![x,y,width,height].every(Number.isSafeInteger)||
+        width<=0||height<=0||!/^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(fill)||
+        opacity!==null&&Number(opacity)!==1)return;
+     area+=width*height;
+     if(area>1048576)return;
+   }
+   const rows=new Map();
+   for(const rect of pixelRects){
+     const x=Number(rect.getAttribute("x")),y=Number(rect.getAttribute("y"));
+     const width=Number(rect.getAttribute("width")),height=Number(rect.getAttribute("height"));
+     let fill=rect.getAttribute("fill").toUpperCase();
+     if(fill.length===4)fill=`#${fill[1]}${fill[1]}${fill[2]}${fill[2]}${fill[3]}${fill[3]}`;
+     for(let py=y;py<y+height;py++){
+       if(!rows.has(py))rows.set(py,new Map());
+       const row=rows.get(py);
+       for(let px=x;px<x+width;px++)row.set(px,fill);
+     }
+   }
+   const completed=[],active=new Map();
+   let previousY=null;
+   const finishActive=()=>{for(const rectangle of active.values())completed.push(rectangle);active.clear()};
+   for(const [y,row] of [...rows].sort((a,b)=>a[0]-b[0])){
+     if(previousY!==null&&y!==previousY+1)finishActive();
+     const pixels=[...row].sort((a,b)=>a[0]-b[0]),runs=[];
+     for(let index=0;index<pixels.length;){
+       const [x,fill]=pixels[index];
+       let end=x+1;
+       index++;
+       while(index<pixels.length&&pixels[index][0]===end&&pixels[index][1]===fill){end++;index++}
+       runs.push({x,width:end-x,fill});
+     }
+     const current=new Set(runs.map(run=>JSON.stringify([run.x,run.width,run.fill])));
+     for(const [key,rectangle] of active)if(!current.has(key)){completed.push(rectangle);active.delete(key)}
+     for(const run of runs){
+       const key=JSON.stringify([run.x,run.width,run.fill]),existing=active.get(key);
+       if(existing)existing.height++;
+       else{
+         const rect=document.createElementNS(NS,"rect");
+         rect.setAttribute("x",run.x);rect.setAttribute("y",y);rect.setAttribute("width",run.width);
+         rect.setAttribute("height",1);rect.setAttribute("fill",run.fill);active.set(key,rect);
+       }
+     }
+     previousY=y;
+   }
+   finishActive();
+   graphics.splice(0,graphics.length,...completed);
+ };
+ const visit=(element,parentTransform)=>{
+   const transform=multiplyMatrix(parentTransform,parseTransform(element.getAttribute("transform")));
+   if(element.localName==="g"){
+     checkAttributes(element,new Set(["id","transform","class"]));
+     if(element.hasAttribute("class")&&element.getAttribute("class").trim()!=="editor-selected"){
+       throw new Error("Ignore layers cannot preserve custom classes on groups.");
+     }
+     if([...element.childNodes].some(node=>node.nodeType===3&&node.textContent.trim())){
+       throw new Error("Ignore layers cannot preserve text nodes inside groups.");
+     }
+     for(const child of element.children){
+       if(child.hasAttribute("data-editor-overlay")||child.hasAttribute("data-editor-selection-overlay")||
+          child.hasAttribute("data-editor-animator-overlay"))continue;
+       visit(child,transform);
+     }
+     return;
+   }
+   if(element.localName==="rect"||element.localName==="path"){
+     appendGraphic(element,transform);
+     return;
+   }
+   throw new Error("Ignore layers supports only groups and pixel rectangles.");
+ };
+ const allowedRootAttributes=new Set(["xmlns","viewBox","width","height","version","preserveAspectRatio","shape-rendering","id","transform"]);
+ if(sourceRoot===svg)root.removeAttribute("style");
+ checkAttributes(root,allowedRootAttributes);
+ const rootTransform=parseTransform(root.getAttribute("transform"));
+ if(root.hasAttribute("transform"))root.removeAttribute("transform");
+ for(const child of [...root.childNodes]){
+   if(child.nodeType===3||child.nodeType===8){
+     if(child.nodeType===3&&!child.textContent.trim())continue;
+     if(child.nodeType===8){preservedNodes.push(child);continue;}
+     throw new Error("Ignore layers cannot preserve text nodes inside the SVG.");
+   }
+   if(child.nodeType!==1)continue;
+   if(["title","desc","metadata"].includes(child.localName)){
+     preservedNodes.push(child);
+     continue;
+   }
+   if(child.hasAttribute?.("data-editor-overlay")||child.hasAttribute?.("data-editor-selection-overlay")||
+      child.hasAttribute?.("data-editor-animator-overlay"))continue;
+   if(child.localName==="style")throw new Error("Ignore layers cannot safely flatten SVGs with CSS styles.");
+   if(child.localName==="g"||child.localName==="rect"||child.localName==="path"){
+     visit(child,rootTransform);
+     continue;
+   }
+   throw new Error("Ignore layers supports SVGs made from pixel-art groups and rectangles only.");
+ }
+ rasterizeOpaquePixels();
+ const merged=document.createElementNS(NS,"g");
+ merged.append(...graphics.filter(Boolean));
+ root.replaceChildren(...preservedNodes,merged);
+ return root;
+}
+
+async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trustedPixelized=false,ignoreLayers=false}={}){
+ const originalRoot=root;
  const button=detached?null:$("simplifyButton"),status=detached?null:$("bldStatus");
  if(!root){
    if(detached)throw new Error("Load an SVG before using Simplify.");
@@ -3825,6 +4056,34 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
  try{
    await new Promise(resolve=>setTimeout(resolve,0));
    if(shouldCancel())throw new Error("Simplification was canceled.");
+   if(ignoreLayers){
+     const beforeSource=originalRoot===svg?serializeSvg():new XMLSerializer().serializeToString(originalRoot);
+     root=flattenPixelLayers(root);
+     const flattenedSource=new XMLSerializer().serializeToString(root);
+     if(flattenedSource.length>=beforeSource.length){
+       const message="Ignore layers made no size reduction; the SVG was left unchanged.";
+       if(status)status.textContent=message;
+       if(detached)throw new Error(message);
+       return null;
+     }
+     if(detached){
+       const rectCount=root.querySelectorAll("rect").length;
+       const reduction=Math.round((1-flattenedSource.length/beforeSource.length)*100);
+       const message=`Simplified pixel layers to ${rectCount} rectangles (${reduction}% fewer characters; ${beforeSource.length.toLocaleString()} → ${flattenedSource.length.toLocaleString()}).`;
+       if(status)status.textContent=message;
+       return{source:flattenedSource,message};
+     }
+     originalRoot.replaceChildren(...[...root.childNodes].map(node=>node.cloneNode(true)));
+     selected=[];treeSelectionAnchor=null;
+     prepareDrawableElements(originalRoot);
+     buildTree();refreshViewBoxOverlay();saveHistory();
+     const source=serializeSvg();
+     const rectCount=originalRoot.querySelectorAll("rect").length;
+     const reduction=Math.round((1-source.length/beforeSource.length)*100);
+     const message=`Simplified pixel layers to ${rectCount} rectangles (${reduction}% fewer characters; ${beforeSource.length.toLocaleString()} → ${source.length.toLocaleString()}).`;
+     if(status)status.textContent=message;
+     return{source,message};
+   }
    const allowedWrapperAttributes=new Set(["data-editor-wrapper","data-editor-key","data-tx","data-ty","data-angle","data-sx","data-sy","data-base-transform","data-label","class"]);
    const rectangleOf=child=>{
      if(child.localName==="rect")return child;
@@ -3866,7 +4125,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
        if(!detached){
          root.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
          selected=[];treeSelectionAnchor=null;
-         prepareDrawableElements(root);
+         prepareDrawableElements(ignoreLayers?originalRoot:root);
          buildTree();refreshViewBoxOverlay();saveHistory();
        }
        if(status)status.textContent=message;
@@ -4110,7 +4369,9 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
      outputs.set(group,paths);
    }
    const sourceLength=()=>root===svg?serializeSvg().length:new XMLSerializer().serializeToString(root).length;
-   const beforeLength=sourceLength();
+   const beforeLength=ignoreLayers
+     ?(originalRoot===svg?serializeSvg().length:new XMLSerializer().serializeToString(originalRoot).length)
+     :sourceLength();
    outputs.forEach((paths,group)=>{
      let insertedPaths=false;
      const children=[...group.childNodes].flatMap(child=>{
@@ -4122,7 +4383,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
    });
    groupTransformUpdates.forEach(({group,normalized})=>normalized?group.setAttribute("transform",normalized):group.removeAttribute("transform"));
    root.querySelectorAll(".editor-selected").forEach(element=>element.classList.remove("editor-selected"));
-   if(!detached){
+   if(!detached&&!ignoreLayers){
      selected=[];treeSelectionAnchor=null;
      prepareDrawableElements(root);
      buildTree();refreshViewBoxOverlay();saveHistory();
@@ -4130,9 +4391,17 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
    const afterLength=sourceLength();
    if(afterLength>=beforeLength){
      if(detached)throw new Error("Simplify made no size reduction; the SVG was left unchanged.");
-     undo();
+     if(!ignoreLayers)undo();
      status.textContent="Simplify made no size reduction; the SVG was left unchanged.";
      return null;
+   }
+   if(ignoreLayers){
+     originalRoot.replaceChildren(...[...root.childNodes].map(node=>node.cloneNode(true)));
+     if(!detached){
+       selected=[];treeSelectionAnchor=null;
+       prepareDrawableElements(originalRoot);
+       buildTree();refreshViewBoxOverlay();saveHistory();
+     }
    }
    const reduction=Math.round((1-afterLength/beforeLength)*100);
    const pathCount=[...outputs.values()].reduce((total,paths)=>total+paths.length,0);
@@ -4147,7 +4416,7 @@ async function simplifySvg({root=svg,detached=false,shouldCancel=()=>false,trust
    if(button)button.disabled=!svg;
  }
 }
-$("simplifyButton").addEventListener("click",()=>simplifySvg());
+$("simplifyButton").addEventListener("click",()=>simplifySvg({ignoreLayers:$("simplifyIgnoreLayers").checked}));
 
 let activeToolsConversion=null;
 async function convertMultipleImages(fromFolder=false){

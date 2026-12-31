@@ -201,6 +201,8 @@
           <summary class="builder-panel-summary"><h3 style="display:inline;margin:0">Simplify</h3></summary>
           <div class="adv-scroll-wrap pixelize-controls">
             <p class="hint">Trace rectangle boundaries and merge shared edges into compact color paths. Animated frames and their CSS classes stay intact.</p>
+            <label class="simplify-option"><input id="simplifyIgnoreLayers" type="checkbox"> Ignore layers</label>
+            <p class="hint">Flatten pixel-art groups and merge their visible opaque pixels. Unsupported effects and non-axis-aligned transforms are rejected to preserve the appearance.</p>
             <button id="simplifyButton" class="adv-btn pixelize-button" type="button" disabled>Simplify SVG</button>
           </div>
         </details>
